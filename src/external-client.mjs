@@ -184,12 +184,13 @@ export async function callExternalAdvisor({
     const apiMessages = systemPrompt
       ? [{ role: "system", content: systemPrompt }, ...normMsgs]
       : normMsgs;
+    const isReasoning = REASONING_MODEL_RE.test(modelId);
     payload = {
       model: modelId,
       messages: apiMessages,
-      max_tokens: 2048,
+      max_tokens: isReasoning ? 8192 : 2048,
     };
-    if (!REASONING_MODEL_RE.test(modelId) && effort === "auto") {
+    if (!isReasoning && effort === "auto") {
       payload.temperature = 0.4;
     }
     if (effort === "low" || effort === "medium" || effort === "high") {
