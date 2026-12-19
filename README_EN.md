@@ -16,6 +16,16 @@
 
 ---
 
+## UI Preview (Real Plugin Code · Sanitized Demo Data)
+
+> Rendered directly from this repository's real production UI (`buildOverlayRuntimeCode()` and `renderPanelHtml()`) in headless Chromium using synthetic demo state — no personal workspaces, keys, or private transcripts.
+
+| Composer Dock + Drawer (Standard) | Floating Drawer (Detailed + Stream) | Side-Pane (SEP-1865 MCP App) |
+| :---: | :---: | :---: |
+| ![Floating Dock Standard Mode](assets/demo-dock-standard.png) | ![Floating Dock Detailed Mode](assets/demo-dock-detailed.png) | ![SEP-1865 Side-Pane](assets/demo-side-pane.png) |
+
+---
+
 ## Highlights & Features
 
 ### 1. Dual-Entry Visual UI (Floating Composer Dock + Side-Pane)
@@ -74,7 +84,7 @@ A concise `blind_first` brief (omitting the coordinator's preset preference) and
 [CONSENSUS]
 ```
 
-> Note: Public UI screenshots are not included yet to avoid leaking personal workspace details; sanitized screenshots/GIFs are planned next.
+> Note: See the sanitized UI preview images above rendered from real plugin code; interactive GIF walkthroughs are welcome via PR.
 
 ---
 
