@@ -4,7 +4,7 @@
 
 **简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
 
-[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.5.0](https://img.shields.io/badge/version-v0.5.0-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构与测试)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#一键安装)
@@ -31,7 +31,8 @@
 ### 1. 双端可视化呼出（底栏悬浮胶囊 + 右侧辅助栏）
 - **输入框底栏悬浮 Dock（推荐）**：通过本地回环 CDP 在主会话输入框底栏渲染 `✦ 圆桌 · 自动` 胶囊按钮，点击就地展开**可拖拽、位置记忆、平滑手风琴动画**的悬浮会诊抽屉；支持**极简 / 标准 / 完整**三档界面密度。
 - **右侧边栏 / 左侧全局入口**：完整实现 SEP-1865 MCP App 协议，在辅助栏和全局导航中与浮窗实时同步同一份状态。
-- **分体胶囊交互**：每个模型席位按钮左侧一键开启/关闭参会，右侧就地展开思考强度（`Low / Medium / High`）或外部模型快速切换托盘。
+- **分体胶囊交互**：每个模型席位按钮左侧一键开启/关闭参会，右侧就地展开思考强度（`Low / Medium / High`）或外部模型快速切换托盘（支持已添加外部席位事后切换 `默认 / Low / Med / High` 思考强度）。
+- **中英双语界面（`zh-CN` / `en-US`）**：浮窗顶部（`#d-lang`）与侧栏顶部（`#lang-toggle-btn`）均提供 **`EN / 中`** 按钮，0 token 一键双端同步切换并持久化；支持 `:focus-visible` 焦点环、ARIA 语义、分层 `Escape` 与抽屉 `Tab` 焦点陷阱。
 
 ### 2. 三档全局开关 + 两种推进节奏（0 token 秒切）
 - **关闭（`off`）**：全程静默，0 外部/Claude 消耗，日常对话零额外延迟。
@@ -50,12 +51,13 @@
   - **结构化判定门卫（`src/verdict-gate.mjs`）**：剥离代码块后仅认严格末行 `[VERDICT: PASS]` / `[CONSENSUS]` / `[NEED_USER_DECISION]` / `[NEED_INFO]`；第 2 轮起无未关 `[Blocker]` 才允许提前短路（缺省 fail-closed 为 `REVISE`）；**`[Blocker]` 与跨席位永不去重**，仅同席位内重复 `[Concern]` 折叠计数。
   - **一键轻量推理探针（`src/provider-probe.mjs`）**：在浮窗与侧栏的外部模型表单点击「探针」，发送 `max_tokens: 64` + SSE + `stream_options.include_usage` 探测请求（400 自动依次回退去掉 `stream_options`、`reasoning_effort`，最多 3 次），如实上报 `TTFT`、`TTFC`、SSE 支持、推理字段、`reasoning_tokens` 及 `effort` 是否被拒绝（「未拒绝」）。
   - **可选零复述同意校验（`validateApprovalNote`）**：绑定版本号 `rev` 与已核实边界 `checked`，首轮或存在未关 `[Blocker]` 时自动禁用。
-  - 外部 API 默认附加 `<= 500` 字精炼输出约束，推理模型（如 `deepseek-flash` / `reasoner` / `thinking`）自动省略不兼容的 `temperature` 参数。
+  - 外部 API 默认附加 `<= 500` 字精炼输出约束，推理模型（覆盖 `o1/o3/o4`、`deepseek-r1`/`flash`、`reasoner`/`thinking`、`kimi-k2.5`/`k3*`、`minimax-m*`、`glm-z1`、`qwq`）自动省略 `temperature` 参数，遇 HTTP 400 `temperature` 或 `reasoning_effort` 报错自动剥离重试。
+  - **可选 `[Blocker]` 轻量交叉复核（`src/blocker-crosscheck.mjs`）**：默认关闭（`blockerCrossCheck: false`），`≥ 3` 席位时仅抽取剥离代码块后的行首 `[Blocker]` 并匿名化为 `Seat-A/B/C`，避免全量匿名互评成倍消耗原生额度。
 
 ### 4. 丰富的外部 API 供应商生态
-- 内置 **15 个常用供应商预设**：DeepSeek、Kimi / Moonshot、OpenCode、OpenRouter、SiliconFlow 硅基流动、智谱 GLM、通义千问 DashScope、火山方舟 Doubao、xAI Grok、Groq、Ollama 本地、OpenAI、Anthropic、Google Gemini、自定义。
+- 内置 **16 个常用供应商预设**：DeepSeek、Kimi / Moonshot（含 `kimi-k3.1-pro`）、MiniMax（默认国内端 `api.minimaxi.com/v1`）、OpenCode、OpenRouter、SiliconFlow 硅基流动、智谱 GLM、通义千问 DashScope、火山方舟 Doubao、xAI Grok、Groq、Ollama 本地、OpenAI、Anthropic、Google Gemini、自定义。
 - 支持 **JSON 插件导入**（对象 / 数组 / `{ providers: [...] }`），一键扩展供应商列表。
-- 支持 **`/models` 自动拉取** 并持久化到模型下拉列表与胶囊快切托盘。
+- 支持 **填 Key 防抖自动拉取 `/models`**（不再混入过时默认模型）并持久化到模型下拉列表与胶囊快切托盘，事后可随时切换模型与思考强度。
 - 严格校对真实可用原生 Claude 模型列表，遇不可用或额度耗尽立即停手报错，绝不拿其他模型冒充。
 
 ### 5. 本地安全与双进程一致性
@@ -115,8 +117,8 @@ flowchart LR
 | :--- | :--- |
 | **Node.js 版本** | 安装器优先选择系统 **Node `>= 22`**（满足悬浮 Dock CDP sidecar 所需的内置 `globalThis.WebSocket`），若系统仅装 Node 18–21 则优先复用 Antigravity 内核（`v24`）；核心 MCP 与测试套件最低兼容 `>= 18`。 |
 | **宿主注入降级** | Dock sidecar 每 `1.5s` 自动探测与重挂，状态记录于 `<dataDir>/dock-diag.log`；若宿主页面 DOM 改版导致底栏胶囊暂未挂载，左侧导航栏与右侧辅助栏 SEP-1865 面板仍可独立完整使用。 |
-| **界面语言（i18n）** | 当前文档为中英双语，插件 UI 与默认提示词模板目前为**简体中文**；英文 UI 本地化仍在规划中。 |
-| **可访问性（a11y）** | 悬浮抽屉支持拖拽、位置记忆与关闭按钮；完整的键盘焦点陷阱与 ARIA 标签体系将在后续版本补齐。 |
+| **界面语言（i18n）** | 文档与插件 UI（浮窗 + 侧栏）均支持 **简体中文 / English** 双语，点击顶部 **`EN / 中`** 按钮即可 0-token 实时切换并持久化；默认内置提示词模板仍以简体中文为主。 |
+| **可访问性（a11y）** | 已支持拖拽与位置记忆、`:focus-visible` 焦点环、ARIA 状态与标签、分层 `Escape` 逐级关闭、抽屉 `Tab / Shift+Tab` 焦点陷阱与关闭后焦点回弹。 |
 
 ---
 
@@ -168,14 +170,16 @@ agy-roundtable-dock/
 │   ├── state-store.mjs        # 会话状态机与 24h 模型列表缓存
 │   ├── file-lock.mjs          # 共享跨进程原子 mkdir 文件锁与安全重命名
 │   ├── secret-store.mjs       # 独立 secrets.json 隔离存取（无明文 .bak）
-│   ├── provider-presets.mjs   # 15 个内置预设与 JSON 插件导入
-│   ├── external-client.mjs    # 零依赖 OpenAI/Anthropic/Gemini 客户端
+│   ├── provider-presets.mjs   # 16 个内置预设与 JSON 插件导入
+│   ├── external-client.mjs    # 零依赖 OpenAI/Anthropic/Gemini 客户端与推理兼容
 │   ├── mcp-handlers.mjs       # 工具 Schema 与并发外部调用编排
 │   ├── mcp-server.mjs         # NDJSON / Content-Length 双协议 MCP 服务端
 │   ├── panel-styles.mjs       # 侧栏样式、DOM 模板与纯辅助函数
-│   ├── panel-render.mjs       # 侧栏席位、强度条与圆桌流渲染模块
+│   ├── panel-render.mjs       # 侧栏席位、强度条、语言应用与圆桌流渲染
 │   ├── panel-html.mjs         # SEP-1865 MCP App 交互脚本
 │   ├── verdict-gate.mjs       # 结构化判定门卫、同席位折叠与零复述校验
+│   ├── blocker-crosscheck.mjs # 可选 >=3 席 [Blocker]-only 匿名交叉复核
+│   ├── ui-i18n.mjs            # zh-CN / en-US 零依赖双语词典与运行时
 │   └── provider-probe.mjs     # 手动单家 SSE 推理兼容探针
 ├── sidecars/dock/
 │   ├── server.mjs             # 悬浮 Dock sidecar 与诊断日志
@@ -199,8 +203,7 @@ node test/run-tests.mjs
 ---
 
 ## 后续演进方向
-- **远期可选**：英文 UI 本地化（i18n）、完整键盘焦点陷阱与 ARIA 支持。
-- **远期可选（≥3 席）**：仅针对 `[Blocker]` 的轻量交叉复核开关（不引入全量匿名洗牌互评，避免成倍增加原生额度消耗）。
+- **实机验证与扩展**：补充 MiniMax 国际端（`api.minimax.io/v1`）快速切换项，以及更多供应商（含推理模型）的实机探针样本与英文默认提示词模板可选切换。
 
 ---
 

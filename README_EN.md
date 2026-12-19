@@ -4,7 +4,7 @@
 
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
-[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.5.0](https://img.shields.io/badge/version-v0.5.0-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
@@ -31,7 +31,8 @@
 ### 1. Dual-Entry Visual UI (Floating Composer Dock + Side-Pane)
 - **Composer Footer Dock (Recommended)**: Injects a lightweight `✦ Roundtable · Auto` pill into the active composer footer over loopback CDP, opening a **draggable, position-persistent, smooth-accordion** floating drawer with **Compact / Standard / Detailed** density modes.
 - **Native Side-Pane & Global Entry**: Implements the SEP-1865 MCP App specification so the auxiliary pane and floating drawer share one synchronized state in real time.
-- **Split-Pill Seat Controls**: Click the left half of any model chip to toggle participation; click the right half to smoothly expand effort levels (`Low / Medium / High`) or an inline external model quick-switcher tray.
+- **Split-Pill Seat Controls**: Click the left half of any model chip to toggle participation; click the right half to smoothly expand effort levels (`Low / Medium / High`) or an inline external model quick-switcher tray (including post-add `Default / Low / Med / High` reasoning effort controls for external seats).
+- **Bilingual UI (`zh-CN` / `en-US`) & A11y**: Click **`EN / 中`** in the dock header (`#d-lang`) or side-pane header (`#lang-toggle-btn`) for 0-token synced language switching persisted to `uiLocale`. Includes `:focus-visible` rings, ARIA semantics, layered `Escape` dismissal, and drawer `Tab / Shift+Tab` focus trapping.
 
 ### 2. Three Global Modes & Dual Cadence (0-Token Switching)
 - **`off`**: Fully silent, zero Claude/external calls, zero latency overhead on normal turns.
@@ -50,12 +51,13 @@
   - **Structured Verdict Gate (`src/verdict-gate.mjs`)**: Strips code fences before checking strict final-line `[VERDICT: PASS]` / `[CONSENSUS]` / `[NEED_USER_DECISION]` / `[NEED_INFO]`, short-circuits only from round 2+ with zero open `[Blocker]` items (fail-closed to `REVISE`), never deduplicates blockers or cross-seat findings, and folds duplicate `[Concern]` items only within the same seat.
   - **One-Click Reasoning Probe (`src/provider-probe.mjs`)**: Click **探针 (Probe)** in the provider form to run a `max_tokens: 64` SSE probe with `stream_options.include_usage` and up to 3 HTTP-400 fallbacks (stripping `stream_options`, then `reasoning_effort`), reporting `TTFT`, `TTFC`, SSE support, reasoning field, `reasoning_tokens`, and `effort` rejection status (`not_rejected` / `rejected`).
   - **Revision-Bound Approval Helper (`validateApprovalNote`)**: Validates `{ agreed: true, rev, checked }`, disabled on round 1 and whenever open blockers remain.
-  - Built-in `<= 500`-char conciseness constraint for external API advisors, automatically omitting incompatible `temperature` parameters for reasoning models (`deepseek-flash`, `reasoner`, `thinking`, `o1/o3/o4`).
+  - Built-in `<= 500`-char conciseness constraint for external API advisors, automatically omitting incompatible `temperature` parameters for reasoning models (`o1/o3/o4`, `deepseek-r1`/`flash`, `reasoner`/`thinking`, `kimi-k2.5`/`k3*`, `minimax-m*`, `glm-z1`, `qwq`) with targeted HTTP 400 fallback retries.
+  - **Optional `[Blocker]`-Only Cross-Check (`src/blocker-crosscheck.mjs`)**: Opt-in (`blockerCrossCheck: false` by default). For `>= 3` seats, strips code fences, extracts only line-start `[Blocker]` items, and anonymizes seats as `Seat-A/B/C` without multiplying native quota via full shuffled peer review.
 
 ### 4. Extensible External API Provider Ecosystem
-- **15 Built-in Presets**: DeepSeek, Kimi / Moonshot, OpenCode, OpenRouter, SiliconFlow, Zhipu GLM, DashScope (Qwen), Volcengine (Doubao), xAI Grok, Groq, Ollama (local), OpenAI, Anthropic, Google Gemini, and Custom.
+- **16 Built-in Presets**: DeepSeek, Kimi / Moonshot (incl. `kimi-k3.1-pro`), MiniMax (domestic `api.minimaxi.com/v1` default), OpenCode, OpenRouter, SiliconFlow, Zhipu GLM, DashScope (Qwen), Volcengine (Doubao), xAI Grok, Groq, Ollama (local), OpenAI, Anthropic, Google Gemini, and Custom.
 - **JSON Provider Plugin Import**: Extend presets with single objects, arrays, or `{ providers: [...] }` manifests.
-- **`/models` Auto-Fetch & Persistence**: Pulls available model IDs straight into the form dropdown and chip quick-switch tray.
+- **Auto `/models` Fetch & Persistence**: Debounced auto-fetch on API key entry replaces stale defaults instead of mixing them in, syncing directly into the dropdown and post-add quick-switch tray (with reasoning effort toggles).
 - **Anti-Spoofing Native Check**: Matches only real available Claude models on the account and fails loudly instead of silently substituting another model.
 
 ### 5. Local Security & Dual-Process Consistency
@@ -96,8 +98,8 @@ A concise `blind_first` brief (omitting the coordinator's preset preference) and
 | :--- | :--- |
 | **Node.js Version** | Installers prefer system **Node `>= 22`** (for `globalThis.WebSocket` in the Dock sidecar); if only Node 18–21 is installed, Antigravity's bundled runtime (`v24`) is preferred. Core MCP & tests remain compatible with Node `>= 18`. |
 | **DOM Injection Fallback** | The sidecar retries every `1.5s` and logs diagnostics to `<dataDir>/dock-diag.log`. If a host UI update breaks the composer pill selector, the native SEP-1865 side-pane & sidebar entries remain fully usable. |
-| **UI Language (i18n)** | Docs are bilingual; plugin UI labels and default prompt templates are currently **Simplified Chinese**. English UI localization is planned. |
-| **Accessibility (a11y)** | Dragging, position persistence, and close actions are supported; full keyboard focus trapping and ARIA coverage are planned. |
+| **UI Language (i18n)** | Both docs and plugin UI (floating dock + side-pane) support **Simplified Chinese / English** via the header **`EN / 中`** toggle (0-token, synced & persisted); built-in prompt templates remain primarily Simplified Chinese. |
+| **Accessibility (a11y)** | Supports drag/position persistence, `:focus-visible` rings, ARIA labels/states, layered `Escape` dismissal, drawer `Tab / Shift+Tab` focus trap, and focus restoration on close. |
 
 ---
 
@@ -159,8 +161,7 @@ Docs: [Security & Threat Model (SECURITY.md)](SECURITY.md) · [Changelog (CHANGE
 ---
 
 ## Future Directions
-- English UI localization (i18n), full keyboard focus trapping, and ARIA labeling.
-- Optional opt-in `[Blocker]`-only cross-check for `>= 3` seats (skipping full shuffled anonymous peer-review to protect scarce native quota).
+- Quick toggle for MiniMax international endpoint (`api.minimax.io/v1`), additional live reasoning-probe samples, and optional English built-in prompt templates.
 
 ---
 

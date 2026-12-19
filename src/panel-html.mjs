@@ -481,7 +481,7 @@ const PANEL_SCRIPT = `
   async function boot() {
     try {
       const initRes = await rpcRequest("ui/initialize", {
-        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.4.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.5.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
       });
       if (initRes) { hostCapabilities = initRes.hostCapabilities || {}; applyHostContext(initRes.hostContext); }
       if (!hostCapabilities.message) { $("btn-evaluate").classList.add("hidden"); $("btn-execute").classList.add("hidden"); }
