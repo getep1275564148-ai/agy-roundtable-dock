@@ -234,7 +234,7 @@ export const PANEL_BODY = `
 
   <div class="card hidden" id="stream-card">
     <div class="row" style="margin-bottom:8px;">
-      <span class="hint" style="margin:0;">破甲提示词隔离：<b id="bypass-label">已开启(默认)</b></span>
+      <span class="hint" style="margin:0;">外部提示词隔离：<b id="bypass-label">已开启(默认)</b></span>
       <button type="button" class="btn" id="btn-bypass">切换保护</button>
     </div>
     <div class="row" style="margin-bottom:8px;">

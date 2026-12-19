@@ -262,7 +262,7 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
       const rounds = Array.isArray(sess.rounds) ? sess.rounds : [];
       const byp = cfg.bypassArmorForAdvisor !== false;
       const body = rounds.length ? rounds.map((r) => { const cls = r.seatKind === "external" ? "external" : r.actor === "user" ? "user" : /sonnet/i.test(r.seatLabel || "") ? "sonnet" : r.actor === "claude" ? "opus" : ""; return '<div class="msg ' + cls + '"><b>#' + r.id + " · " + esc(r.seatLabel || r.actor) + "</b><br>" + esc(r.content) + "</div>"; }).join("") : '<div class="hint">暂无圆桌会诊记录</div>';
-      return '<div class="row" style="margin-bottom:6px;"><span class="hint">破甲提示词隔离：' + (byp ? "已开启" : "已关闭") + '</span><button type="button" class="btn" id="d-byp">' + (byp ? "已保护顾问" : "开启保护") + '</button></div><div class="hint" style="margin-bottom:5px;">多模型圆桌会诊流</div><div class="stream">' + body + "</div>";
+      return '<div class="row" style="margin-bottom:6px;"><span class="hint">外部提示词隔离：' + (byp ? "已开启" : "已关闭") + '</span><button type="button" class="btn" id="d-byp">' + (byp ? "已保护顾问" : "开启保护") + '</button></div><div class="hint" style="margin-bottom:5px;">多模型圆桌会诊流</div><div class="stream">' + body + "</div>";
     };
     const bindHeaderDrag = (hdr, win, getPos, setPos, onReset, onApply) => {
       if (!hdr || !win || !hdr.addEventListener) return;

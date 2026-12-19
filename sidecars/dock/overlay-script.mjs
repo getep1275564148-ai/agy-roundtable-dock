@@ -341,7 +341,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       root.getElementById("d-strm-card").onclick = (e) => {
         if (e.target.closest("#d-byp")) {
           invoke({ action: "setConfig", bypassArmorForAdvisor: !(getCfg().bypassArmorForAdvisor !== false) });
-          notify("已更新破甲隔离设置");
+          notify("已更新外部提示词隔离设置");
         }
       };
     };

@@ -88,7 +88,7 @@ export function buildToolDefinitions() {
     {
       name: "app_set_config",
       title: "更新顾问配置",
-      description: "供面板 UI 0-token 切换档位、模型席位、面板密度或免破甲开关。",
+      description: "供面板 UI 0-token 切换档位、模型席位、面板密度或外部提示词隔离开关。",
       inputSchema: {
         type: "object",
         properties: {

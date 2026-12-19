@@ -504,7 +504,7 @@ const PANEL_SCRIPT = `
     callServerTool("app_manage_provider", { action: "delete", id: editingProviderId })
       .then((res) => { if (res && !res.isError) { providerOpen = false; editingProviderId = ""; if (currentState) renderState(currentState); showToast("已移除外部模型"); } }).catch(() => {});
   });
-  $("btn-bypass").addEventListener("click", () => callServerTool("app_set_config", { bypassArmorForAdvisor: !(currentState?.config?.bypassArmorForAdvisor !== false) }).then(() => showToast("已更新破甲隔离设置")).catch(() => {}));
+  $("btn-bypass").addEventListener("click", () => callServerTool("app_set_config", { bypassArmorForAdvisor: !(currentState?.config?.bypassArmorForAdvisor !== false) }).then(() => showToast("已更新外部提示词隔离设置")).catch(() => {}));
   $("btn-evaluate").addEventListener("click", async () => {
     const seats = currentState?.config?.selectedSeats || [], ext = currentState?.config?.externalProviders || [];
     if (await sendChatMessage("/council 请立即按照协议对当前核心任务唤起空白圆桌顾问（参会席位：" + seats.map((s) => seatLabel(s, ext)).join(" + ") + "，当前档位：" + (currentState?.config?.mode || "guided") + "）进行去偏评估并收敛方案。")) showToast("已发起圆桌评估请求");
