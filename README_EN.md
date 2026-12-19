@@ -4,7 +4,7 @@
 
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
-[![Version: v0.3.2](https://img.shields.io/badge/version-v0.3.2-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
@@ -47,7 +47,9 @@
   - One-click `1800 / 3000`-character brief lock toggle;
   - Non-destructive reset-advisor hints on topic switches or long threads (dismissible);
   - 24-hour native Claude model cache to cut pre-flight round-trips;
-  - Unidirectional `[CONSENSUS]` / `[NEED_USER_DECISION]` exit tags to avoid courtesy loops;
+  - **Structured Verdict Gate (`src/verdict-gate.mjs`)**: Strips code fences before checking strict final-line `[VERDICT: PASS]` / `[CONSENSUS]` / `[NEED_USER_DECISION]` / `[NEED_INFO]`, short-circuits only from round 2+ with zero open `[Blocker]` items (fail-closed to `REVISE`), never deduplicates blockers or cross-seat findings, and folds duplicate `[Concern]` items only within the same seat.
+  - **One-Click Reasoning Probe (`src/provider-probe.mjs`)**: Click **探针 (Probe)** in the provider form to run a `max_tokens: 64` SSE probe with `stream_options.include_usage` and up to 3 HTTP-400 fallbacks (stripping `stream_options`, then `reasoning_effort`), reporting `TTFT`, `TTFC`, SSE support, reasoning field, `reasoning_tokens`, and `effort` rejection status (`not_rejected` / `rejected`).
+  - **Revision-Bound Approval Helper (`validateApprovalNote`)**: Validates `{ agreed: true, rev, checked }`, disabled on round 1 and whenever open blockers remain.
   - Built-in `<= 500`-char conciseness constraint for external API advisors, automatically omitting incompatible `temperature` parameters for reasoning models (`deepseek-flash`, `reasoner`, `thinking`, `o1/o3/o4`).
 
 ### 4. Extensible External API Provider Ecosystem
@@ -156,11 +158,9 @@ Docs: [Security & Threat Model (SECURITY.md)](SECURITY.md) · [Changelog (CHANGE
 
 ---
 
-## v0.4 Roadmap
-- **UI Modularization**: Further split `panel-html.mjs` and `overlay-script.mjs` to maintain generous headroom under the 600-line hygiene limit.
-- **Structured Verdict & Same-Seat Dedup Gate (`verdict-gate.mjs`)**: Treat strict final-line `[VERDICT: PASS]` as an alias for `[CONSENSUS]` (only short-circuiting with zero open `[Blocker]` items), never deduplicate blockers, and fold repeated concerns only within the same seat.
-- **Manual Single-Provider Reasoning Probe (`provider-probe.mjs`)**: Opt-in lightweight streaming probe reporting `TTFT`, `TTFC`, SSE support, `reasoning_effort` acceptance/rejection, and `reasoning_tokens`.
-- **Optional Revision-Bound Zero-Reemission Approval**: Allow concise agreement only when tied to a specific draft revision and verified boundary.
+## Future Directions
+- English UI localization (i18n), full keyboard focus trapping, and ARIA labeling.
+- Optional opt-in `[Blocker]`-only cross-check for `>= 3` seats (skipping full shuffled anonymous peer-review to protect scarce native quota).
 
 ---
 

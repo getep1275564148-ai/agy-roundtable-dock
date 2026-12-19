@@ -3,6 +3,8 @@
  */
 import { ADVISOR_EXTERNAL_PROMPT, formatSeatLabel, parseSeatId } from "./council-helpers.mjs";
 import { callExternalAdvisor, fetchProviderModels, testExternalProvider } from "./external-client.mjs";
+import { formatProbeSummary, probeExternalProvider } from "./provider-probe.mjs";
+import { evaluateRoundVerdicts } from "./verdict-gate.mjs";
 
 export const PANEL_URI = "ui://agy-council/panel.html";
 
@@ -113,7 +115,7 @@ export function buildToolDefinitions() {
         type: "object",
         required: ["action"],
         properties: {
-          action: { type: "string", enum: ["save", "delete", "test", "fetch_models", "switch_model", "import_plugin", "remove_plugin"] },
+          action: { type: "string", enum: ["save", "delete", "test", "probe", "fetch_models", "switch_model", "import_plugin", "remove_plugin"] },
           id: { type: "string" },
           label: { type: "string" },
           protocol: { type: "string", enum: ["openai", "anthropic", "gemini"] },
@@ -182,6 +184,9 @@ export function summarizeSnapshotForModel(snapshot, extra = {}) {
   if (interjections.length > 0) {
     lines.push(`[用户插话约束] ${interjections.join(" ; ")}`);
   }
+  if (extra.verdict) {
+    lines.push(`[判定门卫] status=${extra.verdict.status} | canShortCircuit=${Boolean(extra.verdict.canShortCircuit)} | openBlockers=${extra.verdict.openBlockers.length} | ${extra.verdict.reason}`);
+  }
   if (extra.note) lines.push(extra.note);
   return lines.join("\n");
 }
@@ -205,7 +210,7 @@ export async function handleManageProvider(store, args) {
     if (!res.ok) return makeToolError(res.error);
     return { content: [{ type: "text", text: "已移除外部模型" }], structuredContent: res.snapshot };
   }
-  if (action === "test") {
+  if (action === "test" || action === "probe") {
     let provider = null;
     let apiKey = typeof args.apiKey === "string" ? args.apiKey.trim() : "";
     if (args.id) {
@@ -234,6 +239,10 @@ export async function handleManageProvider(store, args) {
       };
     }
     try {
+      if (action === "probe") {
+        const res = await probeExternalProvider({ provider, apiKey });
+        return { content: [{ type: "text", text: formatProbeSummary(res) }], structuredContent: res };
+      }
       const res = await testExternalProvider({ provider, apiKey });
       return {
         content: [{ type: "text", text: `连接成功 (${res.latencyMs}ms)：${res.preview}` }],
@@ -345,8 +354,12 @@ export async function handleCallExternal(store, args) {
     }
   }
   if (okCount === 0) return makeToolError(blocks.join("\n\n"), latestSnap);
+  const verdictEntries = results
+    .filter((r) => r.status === "fulfilled")
+    .map((r) => ({ seatId: `ext:${r.value.provider.id}`, label: r.value.provider.label, text: r.value.text }));
+  const verdict = evaluateRoundVerdicts({ roundNumber: latestSnap.session?.roundCount || 1, entries: verdictEntries });
   return {
-    content: [{ type: "text", text: `${summarizeSnapshotForModel(latestSnap, { note: `外部并发完成 (${okCount}/${results.length})` })}\n\n${blocks.join("\n\n")}` }],
-    structuredContent: latestSnap,
+    content: [{ type: "text", text: `${summarizeSnapshotForModel(latestSnap, { note: `外部并发完成 (${okCount}/${results.length})`, verdict })}\n\n${blocks.join("\n\n")}` }],
+    structuredContent: { ...latestSnap, verdict },
   };
 }

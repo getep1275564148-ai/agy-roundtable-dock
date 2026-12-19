@@ -172,6 +172,7 @@ export const PANEL_BODY = `
       <input type="password" id="prov-key" placeholder="输入 API Key（仅存本地 secrets.json）" />
       <div class="row">
         <button type="button" class="btn" id="prov-test">测试连接</button>
+        <button type="button" class="btn" id="prov-probe" title="发送轻量流式探测（max_tokens=64），检测 SSE / TTFT / TTFC / reasoning_effort">探针</button>
         <button type="button" class="btn primary grow" id="prov-save">保存并加入圆桌</button>
         <button type="button" class="btn warn hidden" id="prov-del">删除</button>
       </div>

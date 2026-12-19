@@ -4,6 +4,7 @@
  * split-pill model seat controls (left=toggle, right=effort/edit), and cadence controls.
  */
 import crypto from "node:crypto";
+import { OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
 import { OVERLAY_CSS_RUNTIME_FN, OVERLAY_HELPERS_RUNTIME_FN, OVERLAY_SHELL_HTML } from "./overlay-styles.mjs";
 
 export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilInvoke" } = {}) {
@@ -17,6 +18,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
 
     ${OVERLAY_CSS_RUNTIME_FN}
     ${OVERLAY_HELPERS_RUNTIME_FN}
+    ${OVERLAY_PROVIDER_FORM_RUNTIME_FN}
 
     let disposed = false, btnHost = null, drawerHost = null, pinned = false;
     let lastState = null, lastBtnSig = "", lastDrawerSig = "", lastCssKey = "", toastText = "", toastErr = false, toastTimer = null;
@@ -261,89 +263,25 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         invoke({ action: "switchExtModel", id, modelId: mod });
       });
 
-      const pSel = root.getElementById("p-preset");
-      if (pSel) pSel.onchange = () => {
-        applyPresetToForm(root, pSel.value, true);
-        const p = (getCfg().providerPresets || []).find((x) => x.id === pSel.value);
-        formModels = p && Array.isArray(p.models) ? [...p.models] : [];
-      };
-      const pPick = root.getElementById("p-m-pick");
-      if (pPick) pPick.onchange = () => { if (pPick.value) root.getElementById("p-mid").value = pPick.value; };
-      const pImpTgl = root.getElementById("p-imp-tgl");
-      if (pImpTgl) pImpTgl.onclick = () => { importOpen = !importOpen; lastDrawerSig = ""; renderDrawer(); };
-      const pImpBtn = root.getElementById("p-imp-btn");
-      if (pImpBtn) pImpBtn.onclick = () => {
-        const txt = root.getElementById("p-imp-txt").value.trim();
-        if (!txt) return notify("请先粘贴供应商插件 JSON", true);
-        invoke({ action: "importPlugin", pluginJson: txt });
-        importOpen = false; root.getElementById("p-imp-txt").value = "";
-        notify("正在导入供应商插件...");
-      };
-      const pFet = root.getElementById("p-fet");
-      if (pFet) pFet.onclick = () => {
-        lastFetchReqId = invoke({ action: "fetchModels", source: "form", id: editingProviderId, protocol: root.getElementById("p-proto").value, baseUrl: root.getElementById("p-url").value, apiKey: root.getElementById("p-key").value });
-        notify("正在拉取可用模型列表...");
-      };
       root.getElementById("d-ptgl").onclick = () => {
         if (providerOpen && !editingProviderId) { providerOpen = false; importOpen = false; }
         else { editingProviderId = ""; providerOpen = true; activeFamily = ""; activeExtId = ""; populateProvForm(root, null); const curPre = (getCfg().providerPresets || []).find((x) => x.id === (root.getElementById("p-preset")?.value || "deepseek")); formModels = curPre && Array.isArray(curPre.models) ? [...curPre.models] : []; }
         lastDrawerSig = ""; renderDrawer();
       };
-      root.getElementById("p-sav").onclick = () => {
-        pendingSaveReq = invoke({ action: "saveProvider", id: editingProviderId, label: root.getElementById("p-lbl").value, protocol: root.getElementById("p-proto").value, baseUrl: root.getElementById("p-url").value, modelId: root.getElementById("p-mid").value, effort: root.getElementById("p-eff").value, apiKey: root.getElementById("p-key").value, availableModels: formModels });
-        notify("正在保存 API 模型...");
+      const uiCtx = {
+        getCfg, getSess, invoke, notify, submitToComposer, closeDrawer, seatLabel, applyPresetToForm,
+        isPinned: () => pinned,
+        getEditingId: () => editingProviderId,
+        getFormModels: () => formModels,
+        setFormModels: (m) => { formModels = m; },
+        setLastFetchReqId: (id) => { lastFetchReqId = id; },
+        setPendingSaveReq: (id) => { pendingSaveReq = id; },
+        toggleImport: () => { importOpen = !importOpen; lastDrawerSig = ""; renderDrawer(); },
+        closeImport: () => { importOpen = false; },
+        resetProviderUi: () => { providerOpen = false; importOpen = false; editingProviderId = ""; },
       };
-      root.getElementById("p-tst").onclick = () => {
-        invoke({ action: "testProvider", id: editingProviderId, label: root.getElementById("p-lbl").value, protocol: root.getElementById("p-proto").value, baseUrl: root.getElementById("p-url").value, modelId: root.getElementById("p-mid").value, effort: root.getElementById("p-eff").value, apiKey: root.getElementById("p-key").value });
-        notify("正在测试连通性...");
-      };
-      root.getElementById("p-del").onclick = () => {
-        invoke({ action: "deleteProvider", id: editingProviderId });
-        providerOpen = false; importOpen = false; editingProviderId = ""; notify("已移除外部模型");
-      };
-
-      const runEval = async () => {
-        const cfg = getCfg(), seats = Array.isArray(cfg.selectedSeats) ? cfg.selectedSeats : [];
-        const cadTxt = (cfg.cadence || "auto_consensus") === "step_manual" ? "手动逐轮" : "自动多轮至共识";
-        await runActionSubmit(submitToComposer, closeDrawer, pinned, "/council 请立即按照协议对当前核心任务唤起空白圆桌顾问（参会席位：" + seats.map((s) => seatLabel(s, cfg)).join(" + ") + "，档位：" + cfg.mode + "，推进：" + cadTxt + "）进行去偏评估并收敛方案。");
-      };
-      const runReset = () => { invoke({ action: "control", control: "reset" }); notify("已标记重置：下次开启全新空白顾问"); };
-      root.getElementById("d-eval").onclick = runEval; root.getElementById("d-eval-cmp").onclick = runEval;
-      root.getElementById("d-rst").onclick = runReset; root.getElementById("d-rst-cmp").onclick = runReset;
-      root.getElementById("d-pse").onclick = () => { invoke({ action: "control", control: "pause" }); notify("已发出暂停信号，本轮返回后立即收口"); };
-      root.getElementById("d-inj-btn").onclick = async () => {
-        const inp = root.getElementById("d-inj-inp"), txt = inp.value.trim();
-        if (!txt) return;
-        inp.value = ""; invoke({ action: "control", control: "interject", text: txt });
-        const ph = getSess().phase;
-        if (ph === "SLEEPING" || ph === "ROUND_PAUSED") { await submitToComposer("/council 我新增了约束，请带入当前顾问继续下一轮讨论：" + txt); notify("已注入并推进下一轮"); }
-        else notify("已写入插话约束，下一轮自动带入");
-      };
-      root.getElementById("d-next").onclick = async () => {
-        const inp = root.getElementById("d-inj-inp"), extra = inp ? inp.value.trim() : "";
-        if (extra) { inp.value = ""; invoke({ action: "control", control: "interject", text: extra }); }
-        await runActionSubmit(submitToComposer, closeDrawer, pinned, "/council 请结合当前分歧" + (extra ? "与补充约束（" + extra + "）" : "") + "继续推进下一轮圆桌交锋。");
-      };
-      root.getElementById("d-autocons").onclick = () => {
-        invoke({ action: "setConfig", cadence: "auto_consensus" });
-        return runActionSubmit(submitToComposer, closeDrawer, pinned, "/council 请转为自动多轮模式，继续交叉互辩直至所有顾问达成共识。");
-      };
-      root.getElementById("d-finish").onclick = () => {
-        invoke({ action: "control", control: "pause" });
-        return runActionSubmit(submitToComposer, closeDrawer, pinned, "/council 请不再开启新轮次，立即汇总当前各方意见定稿收口。");
-      };
-      root.getElementById("d-concl-card").onclick = async (e) => {
-        const b = e.target.closest("button");
-        if (!b) return;
-        if (b.id === "d-cpy") { const ok = await copyText((getSess().conclusion || {}).consensusMarkdown || (getSess().conclusion || {}).summary || ""); notify(ok ? "已复制 Markdown 纪要" : "复制失败", !ok); }
-        else if (b.id === "d-exe") await runActionSubmit(submitToComposer, closeDrawer, pinned, "请严格按照刚才顾问圆桌达成的共识方案开始落地实施。");
-      };
-      root.getElementById("d-strm-card").onclick = (e) => {
-        if (e.target.closest("#d-byp")) {
-          invoke({ action: "setConfig", bypassArmorForAdvisor: !(getCfg().bypassArmorForAdvisor !== false) });
-          notify("已更新外部提示词隔离设置");
-        }
-      };
+      bindProviderFormControls(root, uiCtx);
+      bindActionButtons(root, uiCtx);
     };
 
     const renderButton = () => {

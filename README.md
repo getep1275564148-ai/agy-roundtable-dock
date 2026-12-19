@@ -4,7 +4,7 @@
 
 **简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
 
-[![Version: v0.3.2](https://img.shields.io/badge/version-v0.3.2-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.4.0](https://img.shields.io/badge/version-v0.4.0-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构与测试)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#一键安装)
@@ -47,7 +47,9 @@
   - `1800 / 3000` 字简报上限两档快捷切换；
   - 跨议题或累计轮次偏长时自动弹出「重开空白顾问」提醒（可忽略，绝不强清）；
   - 24 小时原生 Claude 模型列表缓存，减少启动前置往返；
-  - 单向 `[CONSENSUS]` / `[NEED_USER_DECISION]` 硬终结，杜绝收尾客套轮；
+  - **结构化判定门卫（`src/verdict-gate.mjs`）**：剥离代码块后仅认严格末行 `[VERDICT: PASS]` / `[CONSENSUS]` / `[NEED_USER_DECISION]` / `[NEED_INFO]`；第 2 轮起无未关 `[Blocker]` 才允许提前短路（缺省 fail-closed 为 `REVISE`）；**`[Blocker]` 与跨席位永不去重**，仅同席位内重复 `[Concern]` 折叠计数。
+  - **一键轻量推理探针（`src/provider-probe.mjs`）**：在浮窗与侧栏的外部模型表单点击「探针」，发送 `max_tokens: 64` + SSE + `stream_options.include_usage` 探测请求（400 自动依次回退去掉 `stream_options`、`reasoning_effort`，最多 3 次），如实上报 `TTFT`、`TTFC`、SSE 支持、推理字段、`reasoning_tokens` 及 `effort` 是否被拒绝（「未拒绝」）。
+  - **可选零复述同意校验（`validateApprovalNote`）**：绑定版本号 `rev` 与已核实边界 `checked`，首轮或存在未关 `[Blocker]` 时自动禁用。
   - 外部 API 默认附加 `<= 500` 字精炼输出约束，推理模型（如 `deepseek-flash` / `reasoner` / `thinking`）自动省略不兼容的 `temperature` 参数。
 
 ### 4. 丰富的外部 API 供应商生态
@@ -171,10 +173,14 @@ agy-roundtable-dock/
 │   ├── mcp-handlers.mjs       # 工具 Schema 与并发外部调用编排
 │   ├── mcp-server.mjs         # NDJSON / Content-Length 双协议 MCP 服务端
 │   ├── panel-styles.mjs       # 侧栏样式、DOM 模板与纯辅助函数
-│   └── panel-html.mjs         # SEP-1865 MCP App 交互脚本
+│   ├── panel-render.mjs       # 侧栏席位、强度条与圆桌流渲染模块
+│   ├── panel-html.mjs         # SEP-1865 MCP App 交互脚本
+│   ├── verdict-gate.mjs       # 结构化判定门卫、同席位折叠与零复述校验
+│   └── provider-probe.mjs     # 手动单家 SSE 推理兼容探针
 ├── sidecars/dock/
 │   ├── server.mjs             # 悬浮 Dock sidecar 与诊断日志
 │   ├── cdp-client.mjs         # 回环 CDP 注入客户端
+│   ├── overlay-helpers.mjs    # 供应商表单与动作按钮事件绑定
 │   ├── overlay-styles.mjs     # Shadow DOM 样式与抽屉模板
 │   └── overlay-script.mjs     # 胶囊、手风琴、拖拽与乐观同步逻辑
 ├── scripts/install.mjs        # 跨平台安装与冒烟检查
@@ -192,11 +198,9 @@ node test/run-tests.mjs
 
 ---
 
-## v0.4 规划路线图
-- **模块瘦身**：进一步拆分 `panel-html.mjs` 与 `overlay-script.mjs`，保持所有源码文件轻盈易维护。
-- **结构化判定与去重门卫（`verdict-gate.mjs`）**：将 `[VERDICT: PASS]` 作为 `[CONSENSUS]` 严格末行别名，无未决 `[Blocker]` 才提前短路；`Blocker` 永不去重，仅同席位内重复 `Concern` 折叠展示。
-- **一键推理兼容探针（`provider-probe.mjs`）**：支持手动对单家外部供应商发送轻量流式探测，记录 `TTFT`、`TTFC`、SSE 支持、`reasoning_effort` 是否被拒绝以及 `reasoning_tokens` 上报情况。
-- **可选轻量零复述同意**：在绑定方案版本号与已核实边界的前提下，减少多轮修订的冗余文本。
+## 后续演进方向
+- **远期可选**：英文 UI 本地化（i18n）、完整键盘焦点陷阱与 ARIA 支持。
+- **远期可选（≥3 席）**：仅针对 `[Blocker]` 的轻量交叉复核开关（不引入全量匿名洗牌互评，避免成倍增加原生额度消耗）。
 
 ---
 

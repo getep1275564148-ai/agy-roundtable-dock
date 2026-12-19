@@ -3,6 +3,7 @@
  * Syncs compact/standard/detailed density, 2-stage model family -> effort picker,
  * external API-key providers, and multi-model roundtable streams.
  */
+import { PANEL_RENDER_JS } from "./panel-render.mjs";
 import { PANEL_BODY, PANEL_CSS, PANEL_HELPER_JS } from "./panel-styles.mjs";
 
 const PANEL_SCRIPT = `
@@ -49,6 +50,7 @@ const PANEL_SCRIPT = `
   }
   function rpcNotify(method, params) { postRpc({ jsonrpc: "2.0", method, params: params || {} }); }
   ${PANEL_HELPER_JS}
+  ${PANEL_RENDER_JS}
 
   function showToast(msg, isErr = false) {
     const bar = $("toast-bar");
@@ -139,85 +141,7 @@ const PANEL_SCRIPT = `
     const seats = Array.isArray(config.selectedSeats) ? config.selectedSeats : [];
     const extProviders = Array.isArray(config.externalProviders) ? config.externalProviders : [];
     const chips = $("seats-chips");
-    chips.innerHTML = "";
-
-    for (const g of groups) {
-      const selVar = g.variants.find((v) => seats.includes("native:" + v.model));
-      if (selVar) famEffortMem[g.family] = selVar.model;
-      const memModel = famEffortMem[g.family] || g.variants[g.variants.length - 1]?.model || "";
-      const curEff = selVar ? selVar.effort : parseFam(memModel).effort;
-      const wrap = document.createElement("div");
-      wrap.className = "s-chip" + (selVar ? " on" : "");
-
-      const mainBtn = document.createElement("button");
-      mainBtn.type = "button";
-      mainBtn.className = "c-main";
-      mainBtn.dataset.famToggle = g.family;
-      mainBtn.dataset.def = memModel;
-      mainBtn.title = "点击开启或关闭该模型";
-      const chk = document.createElement("span");
-      chk.className = "c-check";
-      chk.textContent = selVar ? "✓" : "○";
-      const nm = document.createElement("span");
-      nm.textContent = g.family.replace(/^Claude\\s+/i, "");
-      mainBtn.appendChild(chk);
-      mainBtn.appendChild(nm);
-
-      const subBtn = document.createElement("button");
-      subBtn.type = "button";
-      subBtn.className = "c-sub" + (activeFamily === g.family ? " open" : "");
-      subBtn.dataset.famEff = g.family;
-      subBtn.title = "点击切换思考强度";
-      const ef = document.createElement("span");
-      ef.textContent = curEff;
-      const car = document.createElement("span");
-      car.className = "caret";
-      car.textContent = "▾";
-      subBtn.appendChild(ef);
-      subBtn.appendChild(car);
-
-      wrap.appendChild(mainBtn);
-      wrap.appendChild(subBtn);
-      chips.appendChild(wrap);
-    }
-
-    if (!isCompact) {
-      for (const p of extProviders) {
-        const isExtOn = seats.includes("ext:" + p.id);
-        const wrap = document.createElement("div");
-        wrap.className = "s-chip ext" + (isExtOn ? " on" : "");
-
-        const mainBtn = document.createElement("button");
-        mainBtn.type = "button";
-        mainBtn.className = "c-main";
-        mainBtn.dataset.extToggle = p.id;
-        mainBtn.title = "点击开启或关闭参会";
-        const chk = document.createElement("span");
-        chk.className = "c-check";
-        chk.textContent = isExtOn ? "✓" : "○";
-        const nm = document.createElement("span");
-        nm.textContent = p.label;
-        mainBtn.appendChild(chk);
-        mainBtn.appendChild(nm);
-
-        const subBtn = document.createElement("button");
-        subBtn.type = "button";
-        subBtn.className = "c-sub" + (providerOpen && editingProviderId === p.id ? " open" : "");
-        subBtn.dataset.extEdit = p.id;
-        subBtn.title = "点击编辑模型与密钥";
-        const tg = document.createElement("span");
-        tg.textContent = p.effort && p.effort !== "auto" ? p.effort.toUpperCase() : "API";
-        const car = document.createElement("span");
-        car.className = "caret";
-        car.textContent = "⚙";
-        subBtn.appendChild(tg);
-        subBtn.appendChild(car);
-
-        wrap.appendChild(mainBtn);
-        wrap.appendChild(subBtn);
-        chips.appendChild(wrap);
-      }
-    }
+    renderSeatChips(chips, groups, seats, extProviders, famEffortMem, activeFamily, providerOpen, editingProviderId, isCompact);
 
     $("toggle-provider-btn").classList.toggle("hidden", isCompact);
     if (isCompact) { providerOpen = false; importOpen = false; }
@@ -225,37 +149,7 @@ const PANEL_SCRIPT = `
     $("prov-imp-fold").classList.toggle("open", importOpen);
     $("provider-fold").classList.toggle("open", !isCompact && providerOpen);
 
-    const effFold = $("effort-fold");
-    const effBar = $("effort-bar");
-    const activeGrp = groups.find((g) => g.family === activeFamily);
-    if (activeGrp) {
-      effBar.innerHTML = "";
-      const seg = document.createElement("div");
-      seg.className = "seg";
-      for (const v of activeGrp.variants) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.dataset.mod = v.model;
-        b.textContent = v.effort;
-        b.classList.toggle("active", seats.includes("native:" + v.model));
-        seg.appendChild(b);
-      }
-      const lbl = document.createElement("span");
-      lbl.className = "hint";
-      lbl.style.margin = "0";
-      lbl.textContent = activeGrp.family.replace(/^Claude\\s+/i, "");
-      effBar.appendChild(seg);
-      effBar.appendChild(lbl);
-      const sub = chips.querySelector(".c-sub.open");
-      const chip = sub && sub.parentElement;
-      if (chip) {
-        const cr = chip.getBoundingClientRect(), rr = chips.getBoundingClientRect(), bw = effBar.getBoundingClientRect().width || 195;
-        effBar.style.marginLeft = Math.round(Math.max(0, Math.min(Math.max(0, rr.width - bw), cr.left - rr.left))) + "px";
-      }
-      effFold.classList.add("open");
-    } else {
-      effFold.classList.remove("open");
-    }
+    renderEffortFold($("effort-fold"), $("effort-bar"), chips, groups.find((g) => g.family === activeFamily), seats);
 
     $("metrics-grid").classList.toggle("hidden", isCompact); $("interject-row").classList.toggle("hidden", isCompact); $("btn-pause").classList.toggle("hidden", isCompact);
     for (const b of $("brief-limit-seg").querySelectorAll("button")) b.classList.toggle("active", Number(b.dataset.limit) === Number(config.briefCharLimit || 1800));
@@ -289,58 +183,7 @@ const PANEL_SCRIPT = `
       renderList($("decisions-list"), $("decisions-wrap"), session.conclusion.pendingDecisions);
     }
 
-    const streamCard = $("stream-card");
-    if (density !== "detailed") {
-      streamCard.classList.add("hidden");
-    } else {
-      streamCard.classList.remove("hidden");
-      $("bypass-label").textContent = config.bypassArmorForAdvisor !== false ? "已开启(默认)" : "已关闭";
-      const sSel = $("session-select");
-      if (Array.isArray(sessions) && sessions.length > 1) {
-        sSel.classList.remove("hidden");
-        sSel.innerHTML = "";
-        for (const item of sessions) {
-          const opt = document.createElement("option");
-          opt.value = item.sessionId;
-          opt.textContent = item.topicSummary || item.sessionId;
-          if (item.sessionId === snapshot.activeSessionId) opt.selected = true;
-          sSel.appendChild(opt);
-        }
-      } else {
-        sSel.classList.add("hidden");
-      }
-
-      const list = $("stream-list");
-      list.innerHTML = "";
-      const rounds = Array.isArray(session.rounds) ? session.rounds : [];
-      if (rounds.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "hint";
-        empty.textContent = "暂无圆桌会诊记录。";
-        list.appendChild(empty);
-      } else {
-        for (const r of rounds) {
-          const card = document.createElement("div");
-          const cls = r.seatKind === "external" ? "external" : r.actor === "user" ? "user" : /sonnet/i.test(r.seatLabel || "") ? "sonnet" : r.actor === "claude" ? "opus" : "";
-          card.className = "msg " + cls;
-          const head = document.createElement("div");
-          head.className = "msg-head";
-          const s1 = document.createElement("span");
-          s1.textContent = "#" + r.id + " · " + (r.seatLabel || r.actor);
-          const s2 = document.createElement("span");
-          s2.textContent = (r.chars || 0) + "字 · ~" + (r.estTokens || 0) + " tok";
-          head.appendChild(s1);
-          head.appendChild(s2);
-          const body = document.createElement("div");
-          body.className = "msg-body";
-          body.textContent = r.content || "";
-          card.appendChild(head);
-          card.appendChild(body);
-          list.appendChild(card);
-        }
-        list.scrollTop = list.scrollHeight;
-      }
-    }
+    renderStreamSection($("stream-card"), density, config, session, sessions, snapshot.activeSessionId);
     updatePolling(session.phase);
   }
 
@@ -499,6 +342,11 @@ const PANEL_SCRIPT = `
     callServerTool("app_manage_provider", { action: "test", id: editingProviderId || undefined, label: $("prov-label").value, protocol: $("prov-proto").value, baseUrl: $("prov-url").value, modelId: $("prov-mid").value, effort: $("prov-eff").value, apiKey: $("prov-key").value })
       .then((res) => { if (res && !res.isError) showToast(res.content?.[0]?.text || "连接成功"); }).catch(() => {});
   });
+  $("prov-probe").addEventListener("click", () => {
+    showToast("正在执行推理兼容探针...");
+    callServerTool("app_manage_provider", { action: "probe", id: editingProviderId || undefined, label: $("prov-label").value, protocol: $("prov-proto").value, baseUrl: $("prov-url").value, modelId: $("prov-mid").value, effort: $("prov-eff").value, apiKey: $("prov-key").value })
+      .then((res) => { if (res && !res.isError) showToast(res.content?.[0]?.text || "探针完成"); }).catch(() => {});
+  });
   $("prov-del").addEventListener("click", () => {
     if (!editingProviderId) return;
     callServerTool("app_manage_provider", { action: "delete", id: editingProviderId })
@@ -558,7 +406,7 @@ const PANEL_SCRIPT = `
   async function boot() {
     try {
       const initRes = await rpcRequest("ui/initialize", {
-        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.3.2" }, appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.4.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
       });
       if (initRes) { hostCapabilities = initRes.hostCapabilities || {}; applyHostContext(initRes.hostContext); }
       if (!hostCapabilities.message) { $("btn-evaluate").classList.add("hidden"); $("btn-execute").classList.add("hidden"); }

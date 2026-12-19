@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchProviderModels, testExternalProvider } from "../../src/external-client.mjs";
+import { formatProbeSummary, probeExternalProvider } from "../../src/provider-probe.mjs";
 import { createCouncilStore } from "../../src/state-store.mjs";
 import { createCdpDockClient } from "./cdp-client.mjs";
 
@@ -132,7 +133,7 @@ export function startDockSidecar() {
           client?.notifyAll("已移除外部模型");
           return buildActionReply(msg.sessionId, "deleteProvider", true, "", msg.reqId);
         }
-        if (msg.action === "testProvider") {
+        if (msg.action === "testProvider" || msg.action === "probeProvider") {
           let provider = null;
           let apiKey = typeof msg.apiKey === "string" ? msg.apiKey.trim() : "";
           const pick = (v, fb) => (typeof v === "string" && v.trim() ? v.trim() : fb);
@@ -161,6 +162,11 @@ export function startDockSidecar() {
             };
           }
           try {
+            if (msg.action === "probeProvider") {
+              const res = await probeExternalProvider({ provider, apiKey });
+              client?.notifyAll(formatProbeSummary(res));
+              return buildActionReply(msg.sessionId, "probeProvider", true, "", msg.reqId, { probeResult: res });
+            }
             const res = await testExternalProvider({ provider, apiKey });
             client?.notifyAll(`连接成功 (${res.latencyMs}ms): ${res.preview}`);
           } catch (err) {

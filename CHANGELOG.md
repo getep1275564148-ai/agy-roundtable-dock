@@ -2,6 +2,15 @@
 
 All notable changes to `agy-roundtable-dock` are documented in this file.
 
+## [0.4.0] - 2026-12-19
+
+### Added
+- **S0 UI 模块拆分**：新增 `src/panel-render.mjs` 与 `sidecars/dock/overlay-helpers.mjs`，将 `panel-html.mjs`（586 → 434 行）与 `overlay-script.mjs`（582 → 520 行）大幅瘦身，为后续功能留出充裕空间。
+- **S1 结构化判定门卫（`src/verdict-gate.mjs`）**：剥离代码块后校验严格末行 `[VERDICT: PASS]`（`[CONSENSUS]` 别名）/ `[NEED_USER_DECISION]` / `[NEED_INFO]`；第 2 轮起无未关 `[Blocker]` 才允许短路（缺省 fail-closed）；`[Blocker]` 与跨席位永不去重，仅同席位重复 `[Concern]` 折叠计数；已接入 `call_external` 返回摘要与 `structuredContent.verdict`。
+- **S2 手动单家推理兼容探针（`src/provider-probe.mjs`）**：发送 `max_tokens: 64` + SSE + `stream_options.include_usage` 探测请求，HTTP 400 自动回退去掉 `stream_options` 与 `reasoning_effort`（最多 3 次），记录 `TTFT` / `TTFC` / SSE / 推理字段 / `reasoning_tokens` / `effort` 状态；已在 MCP（`action: "probe"`）、Dock sidecar 与双端 UI 表单增加「探针」按钮。
+- **S3 零复述同意校验（`validateApprovalNote`）**：校验 `{ agreed: true, rev, checked }`，首轮与存在未关 `[Blocker]` 时拒绝放行。
+- **测试覆盖**：新增 `verdict-gate`（代码块防伪造、首轮禁短路、Blocker/跨席不去重、同席位折叠、零复述校验）与 `provider-probe` Mock SSE + 3 次 400 回退全链路测试。
+
 ## [0.3.2] - 2026-12-19
 
 ### Fixed

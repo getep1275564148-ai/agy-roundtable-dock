@@ -86,7 +86,7 @@ export const OVERLAY_SHELL_HTML = `'<style id="d-sty"></style>' +
   '      <div class="row"><input class="grow" id="p-mid" placeholder="或手动输入 Model ID（如 deepseek-chat）" />' +
   '      <select id="p-eff"><option value="auto">默认</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>' +
   '      <input type="password" id="p-key" placeholder="输入 API Key（仅存本地 secrets.json）" />' +
-  '      <div class="row"><button type="button" class="btn" id="p-tst">测试连接</button><button type="button" class="btn pri grow" id="p-sav">保存并加入圆桌</button><button type="button" class="btn warn hidden" id="p-del">删除</button></div>' +
+  '      <div class="row"><button type="button" class="btn" id="p-tst">测试</button><button type="button" class="btn" id="p-prb" title="轻量流式推理探针 (max_tokens=64)">探针</button><button type="button" class="btn pri grow" id="p-sav">保存并加入圆桌</button><button type="button" class="btn warn hidden" id="p-del">删除</button></div>' +
   "    </div></div></div>" +
   "  </div>" +
   '  <div class="rhint hidden" id="d-rst-hint"><span class="grow" id="d-rst-txt"></span><button type="button" class="btn warn" id="d-rst-now" style="padding:3px 7px;">重开</button><button type="button" class="ib" id="d-rst-dis" title="忽略本次提示">✕</button></div>' +
