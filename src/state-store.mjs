@@ -66,6 +66,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
       nativeModelsUpdatedAt: 0,
       externalProviders: [],
       bypassArmorForAdvisor: true,
+      blockerCrossCheck: false,
     },
     activeSessionId: "default",
     sessions: {
@@ -152,7 +153,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function setConfig({
-    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, briefCharLimit, bypassArmorForAdvisor, sessionId,
+    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, briefCharLimit, bypassArmorForAdvisor, blockerCrossCheck, sessionId,
   } = {}) {
     let changed = false, guardChanged = false, targetSid = sessionId;
     const outcome = await io.mutateAndPersist(state, () => {
@@ -210,6 +211,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
         state.config.briefCharLimit = Math.round(num); changed = true;
       }
       if (bypassArmorForAdvisor !== undefined) { state.config.bypassArmorForAdvisor = Boolean(bypassArmorForAdvisor); guardChanged = true; }
+      if (blockerCrossCheck !== undefined) { state.config.blockerCrossCheck = blockerCrossCheck === true; }
       return { value: { ok: true } };
     });
     if (!outcome || !outcome.ok) return outcome;

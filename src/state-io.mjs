@@ -90,6 +90,7 @@ export function createStatePersistence({ resolvedDataDir, resolvedPluginRoot }) 
       nativeModelsUpdatedAt: Number.isFinite(cfg.nativeModelsUpdatedAt) ? cfg.nativeModelsUpdatedAt : 0,
       externalProviders: extProviders,
       bypassArmorForAdvisor: cfg.bypassArmorForAdvisor !== false,
+      blockerCrossCheck: cfg.blockerCrossCheck === true,
     };
     if (parsed.sessions && typeof parsed.sessions === "object") {
       const nextSessions = {};

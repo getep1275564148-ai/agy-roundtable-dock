@@ -19,7 +19,15 @@ import {
 import { createCouncilStore as createStoreFromEntry } from "../src/state-store.mjs";
 import { createCouncilDispatcher } from "../src/mcp-server.mjs";
 import { maskSecret } from "../src/secret-store.mjs";
-import { evaluateRoundVerdicts, parseFinalVerdict, validateApprovalNote } from "../src/verdict-gate.mjs";
+import { evaluateRoundVerdicts, extractTaggedFindings, parseFinalVerdict, validateApprovalNote } from "../src/verdict-gate.mjs";
+import {
+  anonymizeSeatLabel,
+  buildBlockerCrossCheckPrompt,
+  evaluateBlockerCrossCheck,
+  extractBlockerItems,
+  normalizeBlockerCrossCheck,
+  summarizeCrossCheckDecision,
+} from "../src/blocker-crosscheck.mjs";
 import { formatProbeSummary, probeExternalProvider } from "../src/provider-probe.mjs";
 import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
 import {
@@ -1047,6 +1055,129 @@ async function runV04GateAndProbeTests() {
   }
 }
 
+async function runE3BlockerCrossCheckTests(tempRoot) {
+  // 1. Default OFF and strict boolean normalization
+  assert.equal(normalizeBlockerCrossCheck(undefined), false);
+  assert.equal(normalizeBlockerCrossCheck("true"), false);
+  assert.equal(normalizeBlockerCrossCheck(true), true);
+
+  // 2. Anonymous seat labels
+  assert.equal(anonymizeSeatLabel(0), "Seat-A");
+  assert.equal(anonymizeSeatLabel(2), "Seat-C");
+  assert.equal(anonymizeSeatLabel(26), "Seat-AA");
+
+  // 3. Fenced block spoofing guard, prose non-false-positive, Blocker-only & redaction
+  const sample = [
+    "```md",
+    "- [Blocker] spoofed inside fence",
+    "```",
+    "~~~text",
+    "- [Blocker] unclosed fence spoof",
+    "~~~",
+    "已确认无 [Blocker] 问题",
+    "- [Concern] minor naming issue",
+    "- [Suggestion] add comments",
+    "- [Blocker] Missing lock guard sk-1234567890abcdef",
+  ].join("\n");
+  const extracted = extractBlockerItems(sample, { redactFn: redactSecretText });
+  assert.equal(extracted.length, 1);
+  assert.ok(!extracted[0].includes("spoofed") && !extracted[0].includes("unclosed"));
+  assert.ok(!extracted[0].includes("sk-1234567890abcdef"));
+  assert.ok(extracted[0].includes("[REDACTED]"));
+
+  // 3b. Real verdict-gate extractTaggedFindings contract (`level` field)
+  const viaGate = extractBlockerItems(sample, {
+    extractFindingsFn: extractTaggedFindings,
+    redactFn: redactSecretText,
+  });
+  assert.equal(viaGate.length, 1);
+  assert.ok(viaGate[0].includes("Missing lock guard") && viaGate[0].includes("[REDACTED]"));
+
+  // 4. Disabled -> never triggers
+  const off = evaluateBlockerCrossCheck({
+    enabled: false,
+    seatCount: 3,
+    roundNumber: 1,
+    entries: [{ text: "- [Blocker] real issue" }],
+  });
+  assert.equal(off.trigger, false);
+  assert.equal(off.reason, "disabled");
+  assert.equal(
+    buildBlockerCrossCheckPrompt({ enabled: false, seatCount: 3, roundNumber: 1, entries: [{ text: "- [Blocker] real issue" }] }),
+    null
+  );
+
+  // 5. < 3 seats -> never triggers
+  const twoSeats = evaluateBlockerCrossCheck({
+    enabled: true,
+    seatCount: 2,
+    roundNumber: 1,
+    entries: [{ text: "- [Blocker] real issue" }, { text: "- [Concern] style" }],
+  });
+  assert.equal(twoSeats.trigger, false);
+  assert.equal(twoSeats.reason, "insufficient_seats");
+
+  // 6. >= 3 seats with no [Blocker] -> returns null
+  const noBlockers = buildBlockerCrossCheckPrompt({
+    enabled: true,
+    seatCount: 3,
+    roundNumber: 2,
+    entries: [
+      { text: "- [Concern] c1" },
+      { text: "- [Suggestion] s1" },
+      { text: "All good" },
+    ],
+  });
+  assert.equal(noBlockers, null);
+
+  // 7. >= 3 seats with [Blocker] -> triggers anonymized Blocker-only prompt
+  const prompt = buildBlockerCrossCheckPrompt({
+    enabled: true,
+    seatCount: 3,
+    roundNumber: 2,
+    extractFindingsFn: extractTaggedFindings,
+    redactFn: redactSecretText,
+    entries: [
+      { seatId: "claude-opus", text: "- [Blocker] Auth bypass\n- [Concern] secret concern" },
+      { seatId: "deepseek-flash", text: "- [Suggestion] polish wording" },
+      { seatId: "kimi", text: "- [Blocker] Race condition on write" },
+    ],
+  });
+  assert.ok(prompt && prompt.includes("### Seat-A") && prompt.includes("### Seat-C"));
+  assert.ok(!prompt.includes("### Seat-B"));
+  assert.ok(!prompt.includes("claude-opus") && !prompt.includes("deepseek-flash"));
+  assert.ok(!prompt.includes("secret concern") && !prompt.includes("polish wording"));
+  assert.ok(
+    summarizeCrossCheckDecision(
+      evaluateBlockerCrossCheck({
+        enabled: true,
+        seatCount: 3,
+        roundNumber: 2,
+        entries: [{ text: "- [Blocker] Auth bypass" }],
+      })
+    ).startsWith("blockerCrossCheck: ready")
+  );
+
+  // 8. State persistence default-false + council_panel set_config whitelist
+  const dataDir = path.join(tempRoot, "e3-data");
+  const dispatcher = createCouncilDispatcher({ dataDir });
+  const getRes = await dispatcher.handleMessage({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "council_panel", arguments: { op: "get" } },
+  });
+  assert.equal(getRes.result.structuredContent.config.blockerCrossCheck, false);
+  const setRes = await dispatcher.handleMessage({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "council_panel", arguments: { op: "set_config", blockerCrossCheck: true } },
+  });
+  assert.equal(Boolean(setRes.result.isError), false);
+  assert.equal(setRes.result.structuredContent.config.blockerCrossCheck, true);
+}
+
 async function main() {
   const home = os.homedir();
   const realConfigDir = path.join(home, ".gemini", "config");
@@ -1058,6 +1189,7 @@ async function main() {
     await runStoreUnitTests(tempRoot);
     await runExternalAndBypassTests(tempRoot);
     await runV04GateAndProbeTests();
+    await runE3BlockerCrossCheckTests(tempRoot);
     await runCrossProcessConcurrencyTests(tempRoot);
     await runDockSidecarUnitTests();
     await runMcpFramingTests(tempRoot);

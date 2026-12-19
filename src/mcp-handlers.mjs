@@ -1,10 +1,11 @@
 /**
  * MCP tool schemas and external roundtable / provider orchestration helpers.
  */
-import { ADVISOR_EXTERNAL_PROMPT, formatSeatLabel, parseSeatId } from "./council-helpers.mjs";
+import { ADVISOR_EXTERNAL_PROMPT, formatSeatLabel, parseSeatId, redactSecretText } from "./council-helpers.mjs";
 import { callExternalAdvisor, fetchProviderModels, testExternalProvider } from "./external-client.mjs";
 import { formatProbeSummary, probeExternalProvider } from "./provider-probe.mjs";
-import { evaluateRoundVerdicts } from "./verdict-gate.mjs";
+import { evaluateRoundVerdicts, extractTaggedFindings } from "./verdict-gate.mjs";
+import { buildBlockerCrossCheckPrompt, evaluateBlockerCrossCheck, summarizeCrossCheckDecision } from "./blocker-crosscheck.mjs";
 
 export const PANEL_URI = "ui://agy-council/panel.html";
 
@@ -45,6 +46,7 @@ export function buildToolDefinitions() {
           uiDensity: { type: "string", enum: ["compact", "standard", "detailed"] },
           briefCharLimit: { type: "number" },
           bypassArmorForAdvisor: { type: "boolean" },
+          blockerCrossCheck: { type: "boolean", description: "可选（>=3 席）：仅针对未关 [Blocker] 生成匿名轻量交叉复核提示词（默认 false）。" },
           models: { type: "array", items: { type: "string" } },
           topicSummary: { type: "string" },
           strategy: { type: "string", enum: ["blind_first", "red_team", "followup"] },
@@ -102,6 +104,7 @@ export function buildToolDefinitions() {
           uiDensity: { type: "string", enum: ["compact", "standard", "detailed"] },
           briefCharLimit: { type: "number" },
           bypassArmorForAdvisor: { type: "boolean" },
+          blockerCrossCheck: { type: "boolean" },
           sessionId: { type: "string" },
         },
       },
@@ -186,6 +189,9 @@ export function summarizeSnapshotForModel(snapshot, extra = {}) {
   }
   if (extra.verdict) {
     lines.push(`[判定门卫] status=${extra.verdict.status} | canShortCircuit=${Boolean(extra.verdict.canShortCircuit)} | openBlockers=${extra.verdict.openBlockers.length} | ${extra.verdict.reason}`);
+  }
+  if (extra.crossCheck) {
+    lines.push(`[交叉复核] ${summarizeCrossCheckDecision(extra.crossCheck)}`);
   }
   if (extra.note) lines.push(extra.note);
   return lines.join("\n");
@@ -357,9 +363,23 @@ export async function handleCallExternal(store, args) {
   const verdictEntries = results
     .filter((r) => r.status === "fulfilled")
     .map((r) => ({ seatId: `ext:${r.value.provider.id}`, label: r.value.provider.label, text: r.value.text }));
-  const verdict = evaluateRoundVerdicts({ roundNumber: latestSnap.session?.roundCount || 1, entries: verdictEntries });
+  const roundNumber = latestSnap.session?.roundCount || 1;
+  const verdict = evaluateRoundVerdicts({ roundNumber, entries: verdictEntries });
+  const crossCheckParams = {
+    enabled: Boolean(latestSnap.config.blockerCrossCheck),
+    seatCount: Math.max(verdictEntries.length, (latestSnap.config.selectedSeats || []).length),
+    roundNumber,
+    entries: verdictEntries,
+    hasOpenBlockers: verdict.openBlockers.length > 0,
+    extractFindingsFn: extractTaggedFindings,
+    redactFn: redactSecretText,
+  };
+  const crossCheckDecision = evaluateBlockerCrossCheck(crossCheckParams);
+  const crossCheckPrompt = crossCheckDecision.trigger ? buildBlockerCrossCheckPrompt(crossCheckParams) : null;
+  const crossCheck = { ...crossCheckDecision, prompt: crossCheckPrompt };
+  const extraText = crossCheckPrompt ? `\n\n${crossCheckPrompt}` : "";
   return {
-    content: [{ type: "text", text: `${summarizeSnapshotForModel(latestSnap, { note: `外部并发完成 (${okCount}/${results.length})`, verdict })}\n\n${blocks.join("\n\n")}` }],
-    structuredContent: { ...latestSnap, verdict },
+    content: [{ type: "text", text: `${summarizeSnapshotForModel(latestSnap, { note: `外部并发完成 (${okCount}/${results.length})`, verdict, crossCheck })}\n\n${blocks.join("\n\n")}${extraText}` }],
+    structuredContent: { ...latestSnap, verdict, crossCheck },
   };
 }

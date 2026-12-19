@@ -21,6 +21,7 @@ const RUNTIME_FILES = [
   "skills/council/SKILL.md",
   "src/council-helpers.mjs",
   "src/verdict-gate.mjs",
+  "src/blocker-crosscheck.mjs",
   "src/file-lock.mjs",
   "src/secret-store.mjs",
   "src/provider-presets.mjs",
