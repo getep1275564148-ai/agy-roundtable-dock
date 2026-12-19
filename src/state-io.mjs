@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { renameWithRetry, withFileLock, writeJsonAtomically } from "./file-lock.mjs";
 import {
   CLAUDE_MODEL_RE,
   DEFAULT_CONFIG,
@@ -145,125 +146,27 @@ export function createStatePersistence({ resolvedDataDir, resolvedPluginRoot }) 
     }
   }
 
-  function isPidDead(pid) {
-    const n = Number(pid);
-    if (!Number.isInteger(n) || n <= 0) return true;
-    try { process.kill(n, 0); return false; } catch (err) { return err?.code === "ESRCH"; }
-  }
-
-  async function renameWithRetry(tmp, target) {
-    let lastErr;
-    for (let i = 0; i < 5; i += 1) {
-      try { await fs.rename(tmp, target); return; } catch (err) {
-        lastErr = err;
-        if (err?.code !== "EPERM" && err?.code !== "EBUSY" && err?.code !== "EACCES") throw err;
-        await new Promise((r) => setTimeout(r, 20 * (i + 1) + Math.floor(Math.random() * 15)));
-      }
-    }
-    throw lastErr;
-  }
-
-  async function acquireLock() {
-    await fs.mkdir(resolvedDataDir, { recursive: true });
-    const metaFile = path.join(lockDir, "owner.json");
-    const nonce = crypto.randomBytes(4).toString("hex");
-    for (let i = 0; i < 40; i += 1) {
-      try {
-        await fs.mkdir(lockDir);
-        await fs.writeFile(metaFile, JSON.stringify({ pid: process.pid, nonce, ts: Date.now() }), "utf8");
-        return nonce;
-      } catch (err) {
-        if (err?.code !== "EEXIST") throw err;
-        try {
-          const raw = JSON.parse(await fs.readFile(metaFile, "utf8"));
-          if (Date.now() - Number(raw?.ts || 0) > 10_000 && isPidDead(raw?.pid)) {
-            const stale = `${lockDir}.stale.${process.pid}.${Date.now()}`;
-            await fs.rename(lockDir, stale).catch(() => {});
-            await fs.rm(stale, { recursive: true, force: true }).catch(() => {});
-            continue;
-          }
-        } catch {
-          try {
-            const st = await fs.stat(lockDir);
-            if (Date.now() - st.mtimeMs > 12_000) {
-              const stale = `${lockDir}.stale.${process.pid}.${Date.now()}`;
-              await fs.rename(lockDir, stale).catch(() => {});
-              await fs.rm(stale, { recursive: true, force: true }).catch(() => {});
-              continue;
-            }
-          } catch {}
-        }
-        await new Promise((r) => setTimeout(r, 25 + Math.floor(Math.random() * 20)));
-      }
-    }
-    throw new Error("获取 state.lock 写锁超时");
-  }
-
-  async function releaseLock(nonce) {
-    try {
-      const meta = JSON.parse(await fs.readFile(path.join(lockDir, "owner.json"), "utf8"));
-      if (meta?.nonce && meta.nonce !== nonce) return;
-    } catch {}
-    await fs.rm(lockDir, { recursive: true, force: true }).catch(() => {});
-  }
-
   async function writeStateAtomically(state) {
-    await fs.mkdir(resolvedDataDir, { recursive: true });
     state.rev = Number(state.rev || 0) + 1;
     const payload = JSON.stringify(state, null, 2);
     writeSeq += 1;
-    const rand = crypto.randomBytes(3).toString("hex");
-    const tmpPath = path.join(resolvedDataDir, `state.json.tmp.${process.pid}.${writeSeq}.${rand}`);
-    try {
-      await fs.writeFile(tmpPath, payload, "utf8");
-      await renameWithRetry(tmpPath, statePath);
-      await fs.writeFile(backupPath, payload, "utf8").catch(() => {});
-    } catch (err) {
-      await fs.unlink(tmpPath).catch(() => {});
-      throw err;
-    }
+    await writeJsonAtomically(statePath, payload, { backupPath });
     try {
       const st = await fs.stat(statePath);
       lastLoadedSig = `${st.mtimeMs}:${st.size}`;
     } catch {}
   }
 
-  function persistAsync(state) {
-    const expectedRev = Number(state.rev || 0);
-    const job = persistChain.catch(() => {}).then(async () => {
-      const nonce = await acquireLock();
-      try {
-        const disk = {};
-        try { Object.assign(disk, JSON.parse(await fs.readFile(statePath, "utf8"))); } catch {}
-        const diskRev = Number.isInteger(disk.rev) ? disk.rev : 0;
-        if (diskRev > expectedRev) state.rev = diskRev;
-        await writeStateAtomically(state);
-      } finally {
-        await releaseLock(nonce);
-      }
-    });
-    persistChain = job.catch(() => {});
-    return job;
-  }
-
   function mutateAndPersist(state, mutator) {
-    const job = persistChain.catch(() => {}).then(async () => {
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const nonce = await acquireLock();
-        try {
-          reloadIfChangedSync(state, true);
-          const beforeRev = Number(state.rev || 0);
-          const out = mutator();
-          if (out && out.skipPersist) return out.value;
-          if (Number(state.rev || 0) !== beforeRev && attempt < 2) continue;
-          await writeStateAtomically(state);
-          return out ? out.value : undefined;
-        } finally {
-          await releaseLock(nonce);
-        }
-      }
-      throw new Error("state.json 并发写入冲突，请重试");
-    });
+    const job = persistChain.catch(() => {}).then(() =>
+      withFileLock(lockDir, async () => {
+        reloadIfChangedSync(state, true);
+        const out = mutator();
+        if (out && out.skipPersist) return out.value;
+        await writeStateAtomically(state);
+        return out ? out.value : undefined;
+      })
+    );
     persistChain = job.catch(() => {});
     return job;
   }
@@ -316,5 +219,5 @@ export function createStatePersistence({ resolvedDataDir, resolvedPluginRoot }) 
     }
   }
 
-  return { reloadIfChangedSync, persistAsync, mutateAndPersist, writeAdvisorGuard, syncRulesMirror };
+  return { reloadIfChangedSync, mutateAndPersist, writeAdvisorGuard, syncRulesMirror };
 }

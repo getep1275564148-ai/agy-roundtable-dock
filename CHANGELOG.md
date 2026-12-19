@@ -2,6 +2,23 @@
 
 All notable changes to `agy-roundtable-dock` are documented in this file.
 
+## [0.3.2] - 2026-12-19
+
+### Fixed
+- **统一跨进程持久化事务**：新增共享锁模块 `src/file-lock.mjs`，移除 `state-io.mjs` 分裂的 `persistAsync` 与不可达的假 CAS 循环；将 `state-store.mjs` 全部写操作、`secret-store.mjs` 与 `provider-presets.mjs` 统一收口到原子 `mkdir` 文件锁 + 锁内重读-修改-写事务。
+- **版本号单点真相**：`src/mcp-server.mjs` 的 `SERVER_INFO.version` 改为动态读取 `plugin.json`，侧栏 `appInfo.version` 同步为 `0.3.2`。
+- **Node 18–21 静默失活修复**：`scripts/install.mjs` 优先选择系统 Node `>= 22`（或 Antigravity 内核 `v24`）以保证悬浮 Dock 的 `globalThis.WebSocket` 可用，仅在均缺失时回退 Node 18–21 并输出明确警告。
+- **外部模型兼容性**：`REASONING_MODEL_RE` 支持 `openai/o3-mini` 等带供应商前缀模型；OpenAI 兼容网关遇 `reasoning_effort` HTTP 400 时自动去掉该字段重试一次。
+- **安全与边界收紧**：
+  - `secret-store.mjs` 停止写入明文 `secrets.json.bak` 副本；`maskSecret` 收紧为仅显示末 4 位（`••••abcd`）；
+  - 侧栏与悬浮 Dock 保存 API Key 成功后立即清空密码输入框；
+  - `cdp-client.mjs` 新增 `target.url` 来源白名单（Antigravity/Electron 协议或回环 HTTP/HTTPS）；
+  - `council_panel` 按 Schema 校验并拒绝未声明参数，移除 `import_plugin` 中未声明的 `args.json` 回退。
+- **真实回归测试增强**：新增真实双进程并发竞争测试（`state.json` 与 `secrets.json`）、`>2 MB` 流式响应截断测试、版本一致校验、`openai/o3-mini` 与 `reasoning_effort` 400 回退测试、CDP 外站 URL 拒绝测试及未声明参数拒绝测试。
+
+### Changed
+- 如实修正 `README.md`、`README_EN.md`、`SECURITY.md` 中关于锁语义、协议级纯思考约束与本地历史保留/清除策略的表述。
+
 ## [0.3.1] - 2026-12-19
 
 ### Added

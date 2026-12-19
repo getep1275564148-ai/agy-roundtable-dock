@@ -9,6 +9,7 @@ import path from "node:path";
 import { buildOverlayRuntimeCode } from "./overlay-script.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const ALLOWED_TARGET_SCHEMES = new Set(["vscode-webview:", "vscode-file:", "file:", "app:", "electron:"]);
 const BINDING_NAME = "__agyCouncilInvoke";
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -49,13 +50,26 @@ export function resolveDevToolsPortCandidates({
   return candidates;
 }
 
+export function isAllowedTargetUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl) return false;
+  if (rawUrl.startsWith("devtools://") || rawUrl.startsWith("chrome://") || rawUrl === "about:blank") return false;
+  try {
+    const u = new URL(rawUrl);
+    if (ALLOWED_TARGET_SCHEMES.has(u.protocol)) return true;
+    if (u.protocol === "http:" || u.protocol === "https:") {
+      return LOOPBACK_HOSTS.has(u.hostname.toLowerCase());
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 export function filterLoopbackPageTargets(targets, port) {
   if (!Array.isArray(targets)) return [];
   return targets.filter((t) => {
     if (!t || t.type !== "page" || typeof t.id !== "string" || !t.id) return false;
-    if (typeof t.url !== "string" || t.url.startsWith("devtools://") || t.url === "about:blank") {
-      return false;
-    }
+    if (!isAllowedTargetUrl(t.url)) return false;
     if (typeof t.webSocketDebuggerUrl !== "string") return false;
     try {
       const ws = new URL(t.webSocketDebuggerUrl);

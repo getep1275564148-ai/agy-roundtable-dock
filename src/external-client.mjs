@@ -5,7 +5,7 @@
 import { estimateTokens, redactSecretText } from "./council-helpers.mjs";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const REASONING_MODEL_RE = /(reasoner|thinking|deepseek-r1|deepseek-flash|^o[134](?:-|$))/i;
+const REASONING_MODEL_RE = /(?:^|\/)(?:o[134](?:-|$)|deepseek-r1|deepseek-flash)|reasoner|thinking/i;
 
 async function readResponseTextLimited(resp, maxBytes = MAX_RESPONSE_BYTES) {
   if (!resp.body || typeof resp.body.getReader !== "function") {
@@ -199,19 +199,25 @@ export async function callExternalAdvisor({
   }
 
   const startedAt = Date.now();
-  const resp = await fetch(url, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
+  const postJson = async (bodyObj) => {
+    const r = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(bodyObj),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    const txt = await readResponseTextLimited(r);
+    let parsed = null;
+    try { parsed = JSON.parse(txt); } catch { parsed = null; }
+    return { resp: r, rawText: txt, data: parsed };
+  };
 
-  const rawText = await readResponseTextLimited(resp);
-  let data = null;
-  try {
-    data = JSON.parse(rawText);
-  } catch {
-    data = null;
+  let { resp, rawText, data } = await postJson(payload);
+  // Retry once without reasoning_effort if an OpenAI-compatible gateway rejects that parameter.
+  if (!resp.ok && resp.status === 400 && payload.reasoning_effort !== undefined && /reasoning_effort/i.test(rawText)) {
+    const fallbackPayload = { ...payload };
+    delete fallbackPayload.reasoning_effort;
+    ({ resp, rawText, data } = await postJson(fallbackPayload));
   }
 
   if (!resp.ok) {

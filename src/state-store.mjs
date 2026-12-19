@@ -234,7 +234,6 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function saveExternalProvider(input = {}) {
-    io.reloadIfChangedSync(state);
     const label = String(input.label || input.modelId || "").trim();
     const modelId = String(input.modelId || "").trim();
     const protocol = VALID_PROTOCOLS.has(String(input.protocol || "").toLowerCase()) ? String(input.protocol).toLowerCase() : "openai";
@@ -244,64 +243,69 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
     if (!modelId) return { ok: false, error: "外部模型 Model ID 不能为空" };
     const rawId = String(input.id || "").trim();
     const id = rawId || `ext-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const idx = state.config.externalProviders.findIndex((p) => p.id === id);
-    const prevModels = idx >= 0 && Array.isArray(state.config.externalProviders[idx].availableModels)
-      ? state.config.externalProviders[idx].availableModels
-      : [];
-    const incomingModels = Array.isArray(input.availableModels)
-      ? input.availableModels
-      : prevModels;
-    const availableModels = [...new Set([modelId, ...incomingModels].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
-    const nextMeta = { id, label: label || modelId, protocol, baseUrl: urlCheck.normalized, modelId, effort, availableModels };
-    if (idx >= 0) state.config.externalProviders[idx] = nextMeta;
-    else state.config.externalProviders.push(nextMeta);
     const apiKey = typeof input.apiKey === "string" ? input.apiKey.trim() : "";
     if (apiKey) await secretStore.setSecret(id, apiKey);
-    if (input.autoSelect !== false && !state.config.selectedSeats.includes(`ext:${id}`)) {
-      state.config.selectedSeats = [...state.config.selectedSeats, `ext:${id}`];
-    }
-    await io.persistAsync(state);
+    const nextMeta = await io.mutateAndPersist(state, () => {
+      const idx = state.config.externalProviders.findIndex((p) => p.id === id);
+      const prevModels = idx >= 0 && Array.isArray(state.config.externalProviders[idx].availableModels)
+        ? state.config.externalProviders[idx].availableModels
+        : [];
+      const incomingModels = Array.isArray(input.availableModels) ? input.availableModels : prevModels;
+      const availableModels = [...new Set([modelId, ...incomingModels].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
+      const meta = { id, label: label || modelId, protocol, baseUrl: urlCheck.normalized, modelId, effort, availableModels };
+      if (idx >= 0) state.config.externalProviders[idx] = meta;
+      else state.config.externalProviders.push(meta);
+      if (input.autoSelect !== false && !state.config.selectedSeats.includes(`ext:${id}`)) {
+        state.config.selectedSeats = [...state.config.selectedSeats, `ext:${id}`];
+      }
+      return { value: meta };
+    });
     await io.syncRulesMirror(state);
     return { ok: true, provider: nextMeta, snapshot: getSnapshot() };
   }
 
   async function setExternalProviderModels(id, models = []) {
-    io.reloadIfChangedSync(state);
-    const idx = state.config.externalProviders.findIndex((p) => p.id === String(id || "").trim());
-    if (idx < 0) return { ok: false, error: "未找到该外部模型配置" };
-    const cur = state.config.externalProviders[idx];
-    const clean = [...new Set([cur.modelId, ...models].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
-    state.config.externalProviders[idx] = { ...cur, availableModels: clean };
-    await io.persistAsync(state);
-    return { ok: true, provider: state.config.externalProviders[idx], snapshot: getSnapshot() };
+    const targetId = String(id || "").trim();
+    const res = await io.mutateAndPersist(state, () => {
+      const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
+      if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
+      const cur = state.config.externalProviders[idx];
+      const clean = [...new Set([cur.modelId, ...models].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
+      state.config.externalProviders[idx] = { ...cur, availableModels: clean };
+      return { value: { ok: true, provider: state.config.externalProviders[idx] } };
+    });
+    if (!res.ok) return res;
+    return { ok: true, provider: res.provider, snapshot: getSnapshot() };
   }
 
   async function switchExternalModel(id, modelId) {
-    io.reloadIfChangedSync(state);
     const targetId = String(id || "").trim();
     const nextMod = String(modelId || "").trim();
     if (!nextMod) return { ok: false, error: "Model ID 不能为空" };
-    const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
-    if (idx < 0) return { ok: false, error: "未找到该外部模型配置" };
-    const cur = state.config.externalProviders[idx];
-    const models = [...new Set([nextMod, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120);
-    state.config.externalProviders[idx] = { ...cur, modelId: nextMod, availableModels: models };
-    await io.persistAsync(state);
+    const res = await io.mutateAndPersist(state, () => {
+      const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
+      if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
+      const cur = state.config.externalProviders[idx];
+      const models = [...new Set([nextMod, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120);
+      state.config.externalProviders[idx] = { ...cur, modelId: nextMod, availableModels: models };
+      return { value: { ok: true, provider: state.config.externalProviders[idx] } };
+    });
+    if (!res.ok) return res;
     await io.syncRulesMirror(state);
-    return { ok: true, provider: state.config.externalProviders[idx], snapshot: getSnapshot() };
+    return { ok: true, provider: res.provider, snapshot: getSnapshot() };
   }
 
   async function deleteExternalProvider(id) {
-    io.reloadIfChangedSync(state);
     const targetId = String(id || "").trim();
     if (!targetId) return { ok: false, error: "缺少模型 ID" };
-    state.config.externalProviders = state.config.externalProviders.filter((p) => p.id !== targetId);
-    state.config.selectedSeats = normalizeSeatList(
-      state.config.selectedSeats.filter((s) => s !== `ext:${targetId}`),
-      state.config.knownClaudeModels, state.config.externalProviders, state.config.selectedModel
-    );
+    await io.mutateAndPersist(state, () => {
+      state.config.externalProviders = state.config.externalProviders.filter((p) => p.id !== targetId);
+      state.config.selectedSeats = normalizeSeatList(
+        state.config.selectedSeats.filter((s) => s !== `ext:${targetId}`),
+        state.config.knownClaudeModels, state.config.externalProviders, state.config.selectedModel
+      );
+    });
     await secretStore.deleteSecret(targetId);
-    await io.persistAsync(state);
     await io.syncRulesMirror(state);
     return { ok: true, snapshot: getSnapshot() };
   }
@@ -313,76 +317,77 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function awaitApproval({ sessionId, topicSummary, strategy, modelUsed, brief } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
-    session.topicSummary = (topicSummary || session.topicSummary || "待评估议题").trim();
-    session.strategy = VALID_STRATEGIES.has(strategy) ? strategy : "blind_first";
-    session.modelRequested = state.config.selectedModel;
-    if (modelUsed) session.modelUsed = String(modelUsed).trim();
-    session.lastError = "";
-    session.pendingApprovalBrief = typeof brief === "string" ? brief.trim() : "";
-    transitionSession(session, "AWAITING_APPROVAL");
-    pruneOldSessions();
-    await io.persistAsync(state);
-    return { ok: true, snapshot: getSnapshot(session.sessionId) };
+    const sidOut = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      session.topicSummary = (topicSummary || session.topicSummary || "待评估议题").trim();
+      session.strategy = VALID_STRATEGIES.has(strategy) ? strategy : "blind_first";
+      session.modelRequested = state.config.selectedModel;
+      if (modelUsed) session.modelUsed = String(modelUsed).trim();
+      session.lastError = "";
+      session.pendingApprovalBrief = typeof brief === "string" ? brief.trim() : "";
+      transitionSession(session, "AWAITING_APPROVAL");
+      pruneOldSessions();
+      return { value: session.sessionId };
+    });
+    return { ok: true, snapshot: getSnapshot(sidOut) };
   }
 
   async function beginSession({ sessionId, topicSummary, strategy, modelUsed, workerName, workerNames, activeSeats, brief, allowLongBrief = false } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
     const briefText = typeof brief === "string" ? brief.trim() : "";
     if (!briefText) return { ok: false, code: "EMPTY_BRIEF", error: "简报内容不能为空" };
-    if (!allowLongBrief && briefText.length > state.config.briefCharLimit) {
-      return { ok: false, code: "BRIEF_TOO_LONG", limit: state.config.briefCharLimit, actual: briefText.length, error: `简报长度 ${briefText.length} 字超出上限 ${state.config.briefCharLimit} 字` };
-    }
-    const nextSeats = Array.isArray(activeSeats) && activeSeats.length > 0 ? [...activeSeats] : [...state.config.selectedSeats];
-    const hasNative = nextSeats.some((s) => String(s).startsWith("native:"));
-    const nextWorker = hasNative ? String(workerName || session.workerName || "claude-advisor").trim() : "";
-    const nextWorkers = hasNative
-      ? (Array.isArray(workerNames) && workerNames.length > 0 ? workerNames.map((w) => String(w).trim()).filter(Boolean) : [nextWorker])
-      : [];
-    const seatsSwitched = JSON.stringify(session.activeSeats || []) !== JSON.stringify(nextSeats);
-    const workersSwitched = JSON.stringify(session.workerNames || []) !== JSON.stringify(nextWorkers);
-    if (session.resetRequested || (hasNative && (!session.workerName || session.workerName !== nextWorker)) || (session.roundCount > 0 && (seatsSwitched || workersSwitched))) {
-      Object.assign(session, {
-        rounds: [], roundCount: 0, claudeReplies: 0, externalReplies: 0, totalChars: 0,
-        estClaudeInputTokens: 0, estClaudeOutputTokens: 0, estClaudeTokens: 0, estExternalTokens: 0,
-        claudeContextChars: 0, externalHistories: {}, pendingUserInterjection: [],
-        conclusion: createEmptySession(session.sessionId, state.config.selectedModel).conclusion,
-      });
-    }
-    const normStrategy = VALID_STRATEGIES.has(strategy) ? strategy : "blind_first";
-    const blindCheck = normStrategy === "blind_first" ? validateBlindBrief(briefText) : { ok: true, missing: [] };
-    session.workerName = nextWorker;
-    session.workerNames = nextWorkers;
-    session.activeSeats = nextSeats;
-    session.topicSummary = (topicSummary || session.topicSummary || "会诊议题").trim();
-    session.strategy = normStrategy;
-    session.modelRequested = state.config.selectedModel;
-    session.modelUsed = String(modelUsed || state.config.selectedModel).trim();
-    session.resetRequested = false;
-    session.resetHintDismissedEpoch = 0;
-    session.pauseRequested = false;
-    session.modelChangedPending = false;
-    session.lastError = "";
-    delete session.pendingApprovalBrief;
+    const outcome = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      if (!allowLongBrief && briefText.length > state.config.briefCharLimit) {
+        return {
+          skipPersist: true,
+          value: { ok: false, code: "BRIEF_TOO_LONG", limit: state.config.briefCharLimit, actual: briefText.length, error: `简报长度 ${briefText.length} 字超出上限 ${state.config.briefCharLimit} 字` },
+        };
+      }
+      const nextSeats = Array.isArray(activeSeats) && activeSeats.length > 0 ? [...activeSeats] : [...state.config.selectedSeats];
+      const hasNative = nextSeats.some((s) => String(s).startsWith("native:"));
+      const nextWorker = hasNative ? String(workerName || session.workerName || "claude-advisor").trim() : "";
+      const nextWorkers = hasNative
+        ? (Array.isArray(workerNames) && workerNames.length > 0 ? workerNames.map((w) => String(w).trim()).filter(Boolean) : [nextWorker])
+        : [];
+      const seatsSwitched = JSON.stringify(session.activeSeats || []) !== JSON.stringify(nextSeats);
+      const workersSwitched = JSON.stringify(session.workerNames || []) !== JSON.stringify(nextWorkers);
+      if (session.resetRequested || (hasNative && (!session.workerName || session.workerName !== nextWorker)) || (session.roundCount > 0 && (seatsSwitched || workersSwitched))) {
+        Object.assign(session, {
+          rounds: [], roundCount: 0, claudeReplies: 0, externalReplies: 0, totalChars: 0,
+          estClaudeInputTokens: 0, estClaudeOutputTokens: 0, estClaudeTokens: 0, estExternalTokens: 0,
+          claudeContextChars: 0, externalHistories: {}, pendingUserInterjection: [],
+          conclusion: createEmptySession(session.sessionId, state.config.selectedModel).conclusion,
+        });
+      }
+      const normStrategy = VALID_STRATEGIES.has(strategy) ? strategy : "blind_first";
+      const blindCheck = normStrategy === "blind_first" ? validateBlindBrief(briefText) : { ok: true, missing: [] };
+      session.workerName = nextWorker; session.workerNames = nextWorkers; session.activeSeats = nextSeats;
+      session.topicSummary = (topicSummary || session.topicSummary || "会诊议题").trim();
+      session.strategy = normStrategy;
+      session.modelRequested = state.config.selectedModel;
+      session.modelUsed = String(modelUsed || state.config.selectedModel).trim();
+      session.resetRequested = false; session.resetHintDismissedEpoch = 0;
+      session.pauseRequested = false; session.modelChangedPending = false;
+      session.lastError = ""; delete session.pendingApprovalBrief;
 
-    const tok = estimateTokens(briefText);
-    session.estClaudeInputTokens += Math.round(session.claudeContextChars * 0.45) + tok;
-    session.estClaudeTokens = session.estClaudeInputTokens + session.estClaudeOutputTokens;
-    session.claudeContextChars += briefText.length;
-    session.totalChars += briefText.length;
-    session.roundCount += 1;
-    session.rounds.push({
-      id: session.roundCount, actor: "gemini", seatKind: "main", seatLabel: "主模型",
-      kind: session.strategy === "red_team" ? "red_team_brief" : "blind_brief",
-      content: briefText, chars: briefText.length, estTokens: tok, timestamp: new Date().toISOString(),
+      const tok = estimateTokens(briefText);
+      session.estClaudeInputTokens += Math.round(session.claudeContextChars * 0.45) + tok;
+      session.estClaudeTokens = session.estClaudeInputTokens + session.estClaudeOutputTokens;
+      session.claudeContextChars += briefText.length;
+      session.totalChars += briefText.length;
+      session.roundCount += 1;
+      session.rounds.push({
+        id: session.roundCount, actor: "gemini", seatKind: "main", seatLabel: "主模型",
+        kind: session.strategy === "red_team" ? "red_team_brief" : "blind_brief",
+        content: briefText, chars: briefText.length, estTokens: tok, timestamp: new Date().toISOString(),
+      });
+      transitionSession(session, "DEBATING");
+      pruneOldSessions();
+      return { value: { ok: true, sid: session.sessionId, missing: blindCheck.missing } };
     });
-    transitionSession(session, "DEBATING");
-    pruneOldSessions();
-    await io.persistAsync(state);
-    await io.writeAdvisorGuard(state, { bypassUntil: Date.now() + 90_000, mainSessionId: session.sessionId });
-    return { ok: true, blindBriefMissing: blindCheck.missing, snapshot: getSnapshot(session.sessionId) };
+    if (!outcome.ok) return outcome;
+    await io.writeAdvisorGuard(state, { bypassUntil: Date.now() + 90_000, mainSessionId: outcome.sid });
+    return { ok: true, blindBriefMissing: outcome.missing, snapshot: getSnapshot(outcome.sid) };
   }
 
   async function appendRound({ sessionId, actor, kind, content, seatId, seatLabel, seatKind } = {}) {
@@ -438,15 +443,14 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function awaitNextRound({ sessionId, summary } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
-    if (typeof summary === "string" && summary.trim()) {
-      session.pendingApprovalBrief = summary.trim();
-    }
-    session.pauseRequested = false;
-    transitionSession(session, "ROUND_PAUSED");
-    await io.persistAsync(state);
-    return { ok: true, snapshot: getSnapshot(session.sessionId) };
+    const sidOut = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      if (typeof summary === "string" && summary.trim()) session.pendingApprovalBrief = summary.trim();
+      session.pauseRequested = false;
+      transitionSession(session, "ROUND_PAUSED");
+      return { value: session.sessionId };
+    });
+    return { ok: true, snapshot: getSnapshot(sidOut) };
   }
 
   function getExternalHistory(sessionId, providerId) {
@@ -456,65 +460,70 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function concludeSession({ sessionId, summary, blindSpots, pendingDecisions } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
-    session.conclusion = { summary: typeof summary === "string" ? summary.trim() : "", blindSpots: normalizeStringArray(blindSpots), pendingDecisions: normalizeStringArray(pendingDecisions), consensusMarkdown: "", concludedAt: new Date().toISOString() };
-    session.conclusion.consensusMarkdown = buildMinutesMarkdown(session, state.config);
-    session.pauseRequested = false;
-    session.modelChangedPending = false;
-    session.lastError = "";
-    transitionSession(session, "SLEEPING");
-    await io.persistAsync(state);
-    return { ok: true, snapshot: getSnapshot(session.sessionId) };
+    const sidOut = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      session.conclusion = { summary: typeof summary === "string" ? summary.trim() : "", blindSpots: normalizeStringArray(blindSpots), pendingDecisions: normalizeStringArray(pendingDecisions), consensusMarkdown: "", concludedAt: new Date().toISOString() };
+      session.conclusion.consensusMarkdown = buildMinutesMarkdown(session, state.config);
+      session.pauseRequested = false;
+      session.modelChangedPending = false;
+      session.lastError = "";
+      transitionSession(session, "SLEEPING");
+      return { value: session.sessionId };
+    });
+    return { ok: true, snapshot: getSnapshot(sidOut) };
   }
 
   async function recordError({ sessionId, error } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
-    session.lastError = String(error || "圆桌顾问调用失败").trim();
-    session.pauseRequested = false;
-    transitionSession(session, "ERROR");
-    await io.persistAsync(state);
-    return { ok: true, snapshot: getSnapshot(session.sessionId) };
+    const sidOut = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      session.lastError = String(error || "圆桌顾问调用失败").trim();
+      session.pauseRequested = false;
+      transitionSession(session, "ERROR");
+      return { value: session.sessionId };
+    });
+    return { ok: true, snapshot: getSnapshot(sidOut) };
   }
 
   async function controlSession({ sessionId, control, text } = {}) {
-    io.reloadIfChangedSync(state);
-    const session = getOrCreateSession(sessionId);
-    if (control === "pause") {
-      session.pauseRequested = true;
-      if (session.phase === "DEBATING") transitionSession(session, "PAUSING");
-      else { session.epoch += 1; session.updatedAt = new Date().toISOString(); }
-      await io.persistAsync(state);
-      return { ok: true, snapshot: getSnapshot(session.sessionId) };
-    }
-    if (control === "reset") {
-      const next = createEmptySession(session.sessionId, state.config.selectedModel);
-      next.epoch = session.epoch + 1;
-      next.resetRequested = Boolean(session.workerName || (session.workerNames || []).length);
-      next.workerName = session.workerName;
-      next.workerNames = [...(session.workerNames || [])];
-      state.sessions[session.sessionId] = next;
-      state.activeSessionId = session.sessionId;
-      await io.persistAsync(state);
-      return { ok: true, snapshot: getSnapshot(session.sessionId) };
-    }
-    if (control === "interject") {
-      const note = typeof text === "string" ? text.trim() : "";
-      if (!note) return { ok: false, error: "插话内容不能为空" };
-      session.pendingUserInterjection.push(note);
-      session.roundCount += 1;
-      session.totalChars += note.length;
-      session.rounds.push({ id: session.roundCount, actor: "user", seatKind: "user", seatLabel: "你的插话", kind: "interjection", content: note, chars: note.length, estTokens: estimateTokens(note), timestamp: new Date().toISOString() });
-      session.updatedAt = new Date().toISOString();
-      state.activeSessionId = session.sessionId;
-      await io.persistAsync(state);
-      return { ok: true, snapshot: getSnapshot(session.sessionId) };
-    }
-    if (control === "clear_interjection") { session.pendingUserInterjection = []; session.updatedAt = new Date().toISOString(); await io.persistAsync(state); return { ok: true, snapshot: getSnapshot(session.sessionId) }; }
-    if (control === "dismiss_reset_hint") { session.resetHintDismissedEpoch = Number(session.epoch || 0) || 1; session.updatedAt = new Date().toISOString(); await io.persistAsync(state); return { ok: true, snapshot: getSnapshot(session.sessionId) }; }
-    if (control === "select_session") { if (sessionId && state.sessions[sessionId]) { state.activeSessionId = sessionId; await io.persistAsync(state); } return { ok: true, snapshot: getSnapshot(state.activeSessionId) }; }
-    return { ok: false, error: `未知控制指令: ${control}` };
+    const res = await io.mutateAndPersist(state, () => {
+      const session = getOrCreateSession(sessionId);
+      if (control === "pause") {
+        session.pauseRequested = true;
+        if (session.phase === "DEBATING") transitionSession(session, "PAUSING");
+        else { session.epoch += 1; session.updatedAt = new Date().toISOString(); }
+        return { value: { ok: true, sid: session.sessionId } };
+      }
+      if (control === "reset") {
+        const next = createEmptySession(session.sessionId, state.config.selectedModel);
+        next.epoch = session.epoch + 1;
+        next.resetRequested = Boolean(session.workerName || (session.workerNames || []).length);
+        next.workerName = session.workerName;
+        next.workerNames = [...(session.workerNames || [])];
+        state.sessions[session.sessionId] = next;
+        state.activeSessionId = session.sessionId;
+        return { value: { ok: true, sid: session.sessionId } };
+      }
+      if (control === "interject") {
+        const note = typeof text === "string" ? text.trim() : "";
+        if (!note) return { skipPersist: true, value: { ok: false, error: "插话内容不能为空" } };
+        session.pendingUserInterjection.push(note);
+        session.roundCount += 1;
+        session.totalChars += note.length;
+        session.rounds.push({ id: session.roundCount, actor: "user", seatKind: "user", seatLabel: "你的插话", kind: "interjection", content: note, chars: note.length, estTokens: estimateTokens(note), timestamp: new Date().toISOString() });
+        session.updatedAt = new Date().toISOString();
+        state.activeSessionId = session.sessionId;
+        return { value: { ok: true, sid: session.sessionId } };
+      }
+      if (control === "clear_interjection") { session.pendingUserInterjection = []; session.updatedAt = new Date().toISOString(); return { value: { ok: true, sid: session.sessionId } }; }
+      if (control === "dismiss_reset_hint") { session.resetHintDismissedEpoch = Number(session.epoch || 0) || 1; session.updatedAt = new Date().toISOString(); return { value: { ok: true, sid: session.sessionId } }; }
+      if (control === "select_session") {
+        if (sessionId && state.sessions[sessionId]) { state.activeSessionId = sessionId; return { value: { ok: true, sid: state.activeSessionId } }; }
+        return { skipPersist: true, value: { ok: true, sid: state.activeSessionId } };
+      }
+      return { skipPersist: true, value: { ok: false, error: `未知控制指令: ${control}` } };
+    });
+    if (!res.ok) return res;
+    return { ok: true, snapshot: getSnapshot(res.sid) };
   }
 
   return {

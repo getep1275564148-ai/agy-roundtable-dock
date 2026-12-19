@@ -492,7 +492,7 @@ const PANEL_SCRIPT = `
       action: "save", id: editingProviderId || undefined, label: $("prov-label").value,
       protocol: $("prov-proto").value, baseUrl: $("prov-url").value, modelId: $("prov-mid").value,
       effort: $("prov-eff").value, apiKey: $("prov-key").value, availableModels: formModels,
-    }).then((res) => { if (res && !res.isError) { providerOpen = false; editingProviderId = ""; if (currentState) renderState(currentState); showToast("已保存并加入圆桌"); } }).catch(() => {});
+    }).then((res) => { if (res && !res.isError) { $("prov-key").value = ""; providerOpen = false; editingProviderId = ""; if (currentState) renderState(currentState); showToast("已保存并加入圆桌"); } }).catch(() => {});
   });
   $("prov-test").addEventListener("click", () => {
     showToast("正在测试连通性...");
@@ -558,7 +558,7 @@ const PANEL_SCRIPT = `
   async function boot() {
     try {
       const initRes = await rpcRequest("ui/initialize", {
-        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.2.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.3.2" }, appCapabilities: { availableDisplayModes: ["inline"] },
       });
       if (initRes) { hostCapabilities = initRes.hostCapabilities || {}; applyHostContext(initRes.hostContext); }
       if (!hostCapabilities.message) { $("btn-evaluate").classList.add("hidden"); $("btn-execute").classList.add("hidden"); }

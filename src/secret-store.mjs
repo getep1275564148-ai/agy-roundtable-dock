@@ -1,26 +1,26 @@
 /**
  * Isolated credential storage for external advisor API keys.
- * Keys live exclusively in <dataDir>/secrets.json and never enter state.json or UI snapshots.
+ * Keys live exclusively in <dataDir>/secrets.json (no plaintext .bak copy),
+ * guarded by a cross-process mkdir lock and atomic rename.
  */
-import crypto from "node:crypto";
 import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { withFileLock, writeJsonAtomically } from "./file-lock.mjs";
 
 export function maskSecret(raw) {
   const s = typeof raw === "string" ? raw.trim() : "";
   if (!s) return "";
-  if (s.length <= 8) return `${s.slice(0, 2)}***${s.slice(-2)}`;
-  return `${s.slice(0, 4)}...${s.slice(-4)}`;
+  if (s.length <= 6) return "••••";
+  return `••••${s.slice(-4)}`;
 }
 
 export function createSecretStore(dataDir) {
   const resolvedDir = path.resolve(dataDir);
   const secretsPath = path.join(resolvedDir, "secrets.json");
-  const backupPath = `${secretsPath}.bak`;
+  const lockDir = path.join(resolvedDir, "secrets.lock");
   let cache = {};
   let lastSig = "";
-  let writeSeq = 0;
   let persistChain = Promise.resolve();
 
   function parseJsonObject(filePath) {
@@ -33,63 +33,42 @@ export function createSecretStore(dataDir) {
     return next;
   }
 
-  function reloadSync() {
+  function reloadSync(force = false) {
     let st;
     try {
       st = fsSync.statSync(secretsPath);
     } catch {
-      if (fsSync.existsSync(backupPath)) {
-        try { const fb = parseJsonObject(backupPath); if (fb) { cache = fb; return; } } catch {}
-      }
       cache = {};
       lastSig = "";
       return;
     }
     const sig = `${st.mtimeMs}:${st.size}`;
-    if (sig === lastSig) return;
+    if (!force && sig === lastSig) return;
     try {
       const next = parseJsonObject(secretsPath);
-      cache = next || cache;
-      lastSig = sig;
+      if (next) {
+        cache = next;
+        lastSig = sig;
+      }
     } catch {
-      try { const fb = parseJsonObject(backupPath); if (fb) cache = fb; } catch {}
+      // Keep last valid in-memory cache if transiently unreadable
     }
   }
 
-  async function renameRetry(src, dest) {
-    let lastErr;
-    for (let i = 0; i < 5; i += 1) {
-      try { await fs.rename(src, dest); return; } catch (err) {
-        lastErr = err;
-        if (err?.code !== "EPERM" && err?.code !== "EBUSY" && err?.code !== "EACCES") throw err;
-        await new Promise((r) => setTimeout(r, 25 * (i + 1)));
-      }
-    }
-    throw lastErr;
-  }
-
-  function persistAsync() {
-    const payload = JSON.stringify(cache, null, 2);
-    const job = persistChain.catch(() => {}).then(async () => {
-      await fs.mkdir(resolvedDir, { recursive: true });
-      writeSeq += 1;
-      const rand = crypto.randomBytes(3).toString("hex");
-      const tmp = path.join(resolvedDir, `secrets.json.tmp.${process.pid}.${writeSeq}.${rand}`);
-      try {
-        await fs.writeFile(tmp, payload, { encoding: "utf8", mode: 0o600 });
-        await renameRetry(tmp, secretsPath);
-        await fs.writeFile(backupPath, payload, { encoding: "utf8", mode: 0o600 }).catch(() => {});
-      } catch (err) {
-        await fs.unlink(tmp).catch(() => {});
-        throw err;
-      }
-      try {
-        const st = await fs.stat(secretsPath);
-        lastSig = `${st.mtimeMs}:${st.size}`;
-      } catch {
-        // ignore
-      }
-    });
+  function mutateSecret(mutator) {
+    const job = persistChain.catch(() => {}).then(() =>
+      withFileLock(lockDir, async () => {
+        reloadSync(true);
+        const changed = mutator(cache);
+        if (!changed) return;
+        const payload = JSON.stringify(cache, null, 2);
+        await writeJsonAtomically(secretsPath, payload, { mode: 0o600 });
+        try {
+          const st = await fs.stat(secretsPath);
+          lastSig = `${st.mtimeMs}:${st.size}`;
+        } catch {}
+      })
+    );
     persistChain = job.catch(() => {});
     return job;
   }
@@ -107,23 +86,27 @@ export function createSecretStore(dataDir) {
       return maskSecret(this.getSecret(id));
     },
     async setSecret(id, apiKey) {
-      reloadSync();
       const keyId = String(id || "").trim();
       const val = typeof apiKey === "string" ? apiKey.trim() : "";
       if (!keyId) return;
-      if (!val) {
-        delete cache[keyId];
-      } else {
-        cache[keyId] = val;
-      }
-      await persistAsync();
+      await mutateSecret((map) => {
+        if (!val) {
+          if (!(keyId in map)) return false;
+          delete map[keyId];
+          return true;
+        }
+        map[keyId] = val;
+        return true;
+      });
     },
     async deleteSecret(id) {
-      reloadSync();
       const keyId = String(id || "").trim();
-      if (!keyId || !(keyId in cache)) return;
-      delete cache[keyId];
-      await persistAsync();
+      if (!keyId) return;
+      await mutateSecret((map) => {
+        if (!(keyId in map)) return false;
+        delete map[keyId];
+        return true;
+      });
     },
   };
 }

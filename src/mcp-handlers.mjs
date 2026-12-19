@@ -279,7 +279,7 @@ export async function handleManageProvider(store, args) {
     };
   }
   if (action === "import_plugin") {
-    const res = await store.importProviderPlugins(args.pluginJson || args.json || "");
+    const res = await store.importProviderPlugins(args.pluginJson || "");
     if (!res.ok) return makeToolError(res.error);
     return {
       content: [{ type: "text", text: `已导入 ${res.imported.length} 个供应商插件：${res.imported.map((p) => p.label).join(" / ")}` }],

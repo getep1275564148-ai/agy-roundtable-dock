@@ -4,7 +4,7 @@
 
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
-[![Version: v0.3.1](https://img.shields.io/badge/version-v0.3.1-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.3.2](https://img.shields.io/badge/version-v0.3.2-60a5fa.svg)](CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -31,7 +31,7 @@
 ### 3. Debiased Framing & Quota Guardrails
 - **4-Section `blind_first` Template**: Validates `[目标]` (Goal), `[硬约束]` (Constraints), `[实测事实]` (Verified Facts), and `[待解问题]` (Open Questions) to keep the coordinator's preset opinion out of round 1.
 - **`red_team` Mode**: Clearly separates verified facts from hypotheses when reviewing existing proposals or bugs.
-- **Zero-Tool Thinking & `[NEED_INFO]` Requests**: Advisors do not scan repos or execute commands; they ask for targeted missing facts instead.
+- **Protocol-Level Thinking-Only Framing & `[NEED_INFO]` Requests**: `SKILL.md` and built-in advisor prompts instruct seats to reason without scanning repos or running commands, asking for targeted missing facts instead. *Note: this is currently a prompt/protocol convention rather than an OS/runtime tool sandbox.*
 - **Token-Saving Controls**:
   - One-click `1800 / 3000`-character brief lock toggle;
   - Non-destructive reset-advisor hints on topic switches or long threads (dismissible);
@@ -46,10 +46,10 @@
 - **Anti-Spoofing Native Check**: Matches only real available Claude models on the account and fails loudly instead of silently substituting another model.
 
 ### 5. Local Security & Dual-Process Consistency
-- **Isolated Credential Store**: API keys live exclusively in `<dataDir>/secrets.json`, never inside `state.json`, UI snapshots, or prompts (masked hints only). File mode `0600` is applied on macOS/Linux; on **Windows**, `fs.chmod` is near no-op and protection relies on the user profile directory ACL (see [SECURITY.md](SECURITY.md) for the full threat model).
-- **Hardened HTTP Client**: Uses `x-goog-api-key` headers for Gemini model discovery, enforces a `2 MB` streaming body cap, and truncates + redacts `Bearer` / `sk-` / `AIza` / `?key=` tokens from error messages.
-- **Cross-Process Lock & CAS**: Coordinates the MCP server and Dock sidecar over shared `state.json` using an atomic `mkdir` lock directory, lock-inside reload, monotonic `rev` CAS replay, Windows `EPERM/EBUSY` backoff retries, and `.bak` recovery.
-- **Renderer Safety**: Loopback-only CDP targeting (`127.0.0.1 / localhost / ::1`), HTML escaping on dynamic strings, and `event.source` verification for MCP App messages.
+- **Isolated Credential Store**: API keys live exclusively in `<dataDir>/secrets.json` (no plaintext `.bak` duplicate), never inside `state.json`, UI snapshots, or prompts (last-4 mask `••••abcd` only; password inputs clear after save). File mode `0600` is applied on macOS/Linux; on **Windows**, `fs.chmod` is near no-op and protection relies on the user profile directory ACL (see [SECURITY.md](SECURITY.md) for the full threat model).
+- **Hardened HTTP Client**: Uses `x-goog-api-key` headers for Gemini model discovery, enforces a `2 MB` streaming body cap, truncates + redacts `Bearer` / `sk-` / `AIza` / `?key=` tokens from error messages, and retries once without `reasoning_effort` when an OpenAI-compatible gateway rejects that parameter with HTTP 400.
+- **Cross-Process Write Safety**: `state.json`, `secrets.json`, and `provider-plugins.json` share a single atomic `mkdir` file lock + lock-inside read-modify-write transaction + monotonic `rev` counter + Windows `EPERM/EBUSY/EACCES` backoff retries (`.bak` read fallback applies to `state.json` only).
+- **Renderer Safety**: Loopback-only CDP targeting (`127.0.0.1 / localhost / ::1`) plus a `target.url` allowlist (Antigravity/Electron schemes or loopback HTTP), HTML escaping on dynamic strings, and `event.source` verification for MCP App messages.
 - **Single-Source-of-Truth Layout**: `dist/mcp-server.mjs` is a 14-line thin launcher re-exporting `../src/mcp-server.mjs` (no build drift); `install.ps1` and `install.sh` only locate Node / Antigravity and delegate all work to `scripts/install.mjs`.
 
 ---
@@ -81,7 +81,7 @@ A concise `blind_first` brief (omitting the coordinator's preset preference) and
 
 | Area | Status |
 | :--- | :--- |
-| **Node.js Version** | Core MCP & tests require `>= 18`. The floating Dock CDP sidecar uses native `globalThis.WebSocket` (`Node >= 22`, automatically satisfied by Antigravity's bundled `v24` runtime). |
+| **Node.js Version** | Installers prefer system **Node `>= 22`** (for `globalThis.WebSocket` in the Dock sidecar); if only Node 18–21 is installed, Antigravity's bundled runtime (`v24`) is preferred. Core MCP & tests remain compatible with Node `>= 18`. |
 | **DOM Injection Fallback** | The sidecar retries every `1.5s` and logs diagnostics to `<dataDir>/dock-diag.log`. If a host UI update breaks the composer pill selector, the native SEP-1865 side-pane & sidebar entries remain fully usable. |
 | **UI Language (i18n)** | Docs are bilingual; plugin UI labels and default prompt templates are currently **Simplified Chinese**. English UI localization is planned. |
 | **Accessibility (a11y)** | Dragging, position persistence, and close actions are supported; full keyboard focus trapping and ARIA coverage are planned. |

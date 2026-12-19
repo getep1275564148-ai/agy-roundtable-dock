@@ -20,6 +20,7 @@ const RUNTIME_FILES = [
   "assets/logo.svg",
   "skills/council/SKILL.md",
   "src/council-helpers.mjs",
+  "src/file-lock.mjs",
   "src/secret-store.mjs",
   "src/provider-presets.mjs",
   "src/external-client.mjs",
@@ -55,7 +56,7 @@ export function getTargetPluginDir() {
   return path.join(getHomeDir(), ".gemini", "config", "plugins", PLUGIN_NAME);
 }
 
-function testNodeCommand(cmd, extraEnv = {}) {
+function testNodeCommand(cmd, extraEnv = {}, minMajor = 18) {
   try {
     const res = spawnSync(cmd, ["--version"], {
       env: { ...process.env, ...extraEnv },
@@ -67,16 +68,17 @@ function testNodeCommand(cmd, extraEnv = {}) {
     const ver = (res.stdout || "").trim();
     const m = /^v(\d+)\./.exec(ver);
     const major = m ? Number.parseInt(m[1], 10) : 0;
-    return major >= 18 ? ver : null;
+    return major >= minMajor ? ver : null;
   } catch {
     return null;
   }
 }
 
 export function detectNodeOrElectronRuntime() {
-  const sysVer = testNodeCommand("node");
-  if (sysVer) {
-    return { command: "node", env: null, label: `node (${sysVer})` };
+  // Prefer Node >= 22 so the Dock sidecar has native globalThis.WebSocket.
+  const sysModern = testNodeCommand("node", {}, 22);
+  if (sysModern) {
+    return { command: "node", env: null, label: `node (${sysModern})` };
   }
 
   const candidates = [];
@@ -91,11 +93,29 @@ export function detectNodeOrElectronRuntime() {
   }
 
   const seen = new Set();
+  const validBins = [];
   for (const bin of candidates) {
     if (!bin || seen.has(bin)) continue;
     seen.add(bin);
     if (!fsSync.existsSync(bin)) continue;
-    const ver = testNodeCommand(bin, { ELECTRON_RUN_AS_NODE: "1" });
+    validBins.push(bin);
+    const verModern = testNodeCommand(bin, { ELECTRON_RUN_AS_NODE: "1" }, 22);
+    if (verModern) {
+      return {
+        command: bin,
+        env: { ELECTRON_RUN_AS_NODE: "1" },
+        label: `${path.basename(bin)} via ELECTRON_RUN_AS_NODE (${verModern})`,
+      };
+    }
+  }
+
+  const sysLegacy = testNodeCommand("node", {}, 18);
+  if (sysLegacy) {
+    console.warn(`[WARN] 检测到系统 Node ${sysLegacy} (< 22)，核心 MCP 可用，但悬浮 Dock 胶囊需要 Node >= 22。`);
+    return { command: "node", env: null, label: `node (${sysLegacy}, dock requires >=22)` };
+  }
+  for (const bin of validBins) {
+    const ver = testNodeCommand(bin, { ELECTRON_RUN_AS_NODE: "1" }, 18);
     if (ver) {
       return {
         command: bin,

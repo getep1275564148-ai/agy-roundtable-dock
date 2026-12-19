@@ -566,7 +566,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       owner: OWNER,
       updateState: (snap) => {
       const ar = snap && snap._actionResult;
-      if (ar && ar.action === "saveProvider" && pendingSaveReq && ar.reqId === pendingSaveReq) { pendingSaveReq = ""; if (ar.ok) { providerOpen = false; importOpen = false; editingProviderId = ""; } }
+      if (ar && ar.action === "saveProvider" && pendingSaveReq && ar.reqId === pendingSaveReq) { pendingSaveReq = ""; if (ar.ok) { const pk = drawerHost?.shadowRoot?.getElementById("p-key"); if (pk) pk.value = ""; providerOpen = false; importOpen = false; editingProviderId = ""; } }
       if (ar && ar.action === "switchExtModel") { if (!ar.ok && prevExtModel && snap.config?.externalProviders) { const ep = snap.config.externalProviders.find((x) => x.id === prevExtModel.id); if (ep) ep.modelId = prevExtModel.modelId; } prevExtModel = null; }
       if (snap && Array.isArray(snap.fetchedModels) && snap.fetchedSource !== "tray" && (!lastFetchReqId || !snap.fetchedReqId || snap.fetchedReqId === lastFetchReqId)) { formModels = [...snap.fetchedModels]; lastFetchReqId = ""; const sr = drawerHost?.shadowRoot; if (sr) syncModelPicker(sr.getElementById("p-m-pick"), formModels, sr.getElementById("p-mid").value); }
       lastState = snap; lastDrawerSig = ""; renderButton(); renderDrawer();

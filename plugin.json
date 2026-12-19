@@ -1,7 +1,7 @@
 {
   "name": "agy-council",
   "displayName": "圆桌顾问",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "按需唤起完全空白、零工具开销的原生 Claude 与外部 API 多模型圆桌顾问，支持关闭/询问/自动三档控制、1800/3000 简报锁与硬分栏去偏评估。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

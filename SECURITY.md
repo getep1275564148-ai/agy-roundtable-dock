@@ -15,20 +15,23 @@ Please do **not** post API keys, tokens, `secrets.json`, or unredacted local pat
 ### 本插件保护的边界（In Scope）
 
 1. **API Key 与会话状态隔离**
-   - 外部 API Key 仅存储在 `<dataDir>/secrets.json`，绝不写入 `state.json`、UI 快照、MCP 返回值或模型上下文（前端仅显示脱敏掩码）。
+   - 外部 API Key 仅存储在 `<dataDir>/secrets.json`（不保留明文 `.bak` 副本），绝不写入 `state.json`、UI 快照、MCP 返回值或模型上下文（前端仅显示末 4 位掩码 `••••abcd`，保存成功后清空输入框）。
    - **跨平台权限说明（重要）**：在 macOS / Linux 上会设置文件权限 `0600`；在 **Windows** 上 Node 的 `fs.chmod` 近似 no-op，实际文件保护依赖当前操作系统用户目录 ACL（`%USERPROFILE%\.gemini\antigravity\plugin_data\agy-council\`）。
+   - **历史数据保留与清除**：`state.json` 本地最多保留最近 12 个会话（每会话最多 60 条轮次记录，每外部供应商最多保留 24 条对话上下文）。执行 `/council reset` 清空当前会话历史；删除 `<dataDir>/state.json` 可清空全部本地记录。
 2. **HTTP 请求与响应防护**
    - Gemini 模型拉取使用 `x-goog-api-key` 请求头而非 URL query 参数，降低密钥落入代理/访问日志的风险。
    - 外部响应体流式读取上限为 **2 MB**，防止异常超大响应导致内存耗尽。
    - 错误信息在返回前先截断长度，再通过正则脱敏 `Bearer`、`sk-`、`AIza`、`?key=` 及当前调用密钥明文。
    - `Base URL` 仅允许 `http://` 或 `https://`。
 3. **本地回环 CDP 注入边界**
-   - 悬浮 Dock sidecar（`sidecars/dock/cdp-client.mjs`）仅读取本机 `DevToolsActivePort`，并强制校验 `ws:` 协议、端口匹配、回环主机名（`127.0.0.1` / `localhost` / `::1`）、路径 `/devtools/page/<targetId>` 且不含 URL 凭据。
+   - 悬浮 Dock sidecar（`sidecars/dock/cdp-client.mjs`）仅读取本机 `DevToolsActivePort`，强制校验 `ws:` 协议、端口匹配、回环主机名（`127.0.0.1` / `localhost` / `::1`）、路径 `/devtools/page/<targetId>`、无 URL 凭据，且 `target.url` 仅允许 Antigravity/Electron 协议（`vscode-webview:`、`vscode-file:`、`file:`、`app:`、`electron:`）或回环 HTTP/HTTPS。
    - 注入界面隔离在 Shadow DOM 内；动态内容统一经 HTML 转义；SEP-1865 MCP App `postMessage` 校验 `event.source === window.parent`。
-4. **供应商 JSON 插件导入**
+4. **协议级约束边界说明**
+   - “零工具纯思考”与 `[CONSENSUS]` / `[NEED_USER_DECISION]` 终结目前主要依赖 `SKILL.md` 与内置提示词协议约束，并非独立运行时权限沙箱；结构化 `verdict-gate` 计划于 `v0.4` 落地。
+5. **供应商 JSON 插件导入**
    - 仅接受纯数据 JSON（对象、数组或 `{ providers: [...] }`），经过字段清洗与 `http(s)` URL 校验，最多保留 60 条，**不执行任何插件代码**。
-5. **双进程文件锁与损坏兜底**
-   - `state.json` 采用原子 `mkdir` 锁目录 + 锁内重读 + 单调 `rev` CAS 乐观重放 + `.bak` 兜底，避免 MCP 与 Dock sidecar 并发覆盖。
+6. **跨进程文件锁与损坏兜底**
+   - `state.json`、`secrets.json` 与 `provider-plugins.json` 共用 `src/file-lock.mjs` 的原子 `mkdir` 锁目录 + 锁内重读-修改-写事务 + Windows `EPERM/EBUSY/EACCES` 重试（仅 `state.json` 保留 `.bak` 读取兜底）。
 6. **零第三方依赖**
    - 无传递 npm 依赖，降低供应链投毒风险，全部源码可逐文件审计。
 

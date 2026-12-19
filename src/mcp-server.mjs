@@ -1,3 +1,4 @@
+import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,8 +14,17 @@ import { renderPanelHtml } from "./panel-html.mjs";
 import { createCouncilStore } from "./state-store.mjs";
 
 export { PANEL_URI };
+function readPluginVersion() {
+  try {
+    const manifest = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../plugin.json");
+    const parsed = JSON.parse(fsSync.readFileSync(manifest, "utf8"));
+    if (typeof parsed?.version === "string" && parsed.version.trim()) return parsed.version.trim();
+  } catch {}
+  return "0.3.2";
+}
+
 const MAX_FRAME_BYTES = 16 * 1024 * 1024;
-const SERVER_INFO = { name: "agy-council", version: "0.2.0" };
+const SERVER_INFO = { name: "agy-council", version: readPluginVersion() };
 
 function parseCliArgs(argv) {
   let dataDir = "";
@@ -36,6 +46,7 @@ function parseCliArgs(argv) {
 export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
   const store = createCouncilStore({ dataDir, pluginRoot });
   const tools = buildToolDefinitions();
+  const allowedCouncilKeys = new Set(Object.keys(tools[0].inputSchema.properties || {}));
   let cachedHtml = "";
 
   function getHtml() {
@@ -62,6 +73,11 @@ export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
       return { content: [{ type: "text", text: summarizeSnapshotForModel(res.snapshot) }], structuredContent: res.snapshot };
     }
     if (name !== "council_panel") return makeToolError(`未知工具: ${name}`);
+
+    const unknownKeys = Object.keys(args).filter((k) => !allowedCouncilKeys.has(k));
+    if (unknownKeys.length > 0) {
+      return makeToolError(`council_panel 存在未声明参数: ${unknownKeys.join(", ")}`);
+    }
 
     const op = typeof args.op === "string" && args.op.trim() ? args.op.trim() : "get";
     if (op === "get") {

@@ -18,6 +18,7 @@ import {
 } from "../src/council-helpers.mjs";
 import { createCouncilStore as createStoreFromEntry } from "../src/state-store.mjs";
 import { createCouncilDispatcher } from "../src/mcp-server.mjs";
+import { maskSecret } from "../src/secret-store.mjs";
 import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
 import {
   extractConvIdFromUrl,
@@ -306,10 +307,18 @@ async function runExternalAndBypassTests(tempRoot) {
   const dataDir = path.join(tempRoot, "ext-data");
   const dispatcher = createCouncilDispatcher({ dataDir });
   const capturedChatBodies = [];
+  let rejectEffortOnce = true;
   const mockServer = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
     req.on("end", () => {
+      if (req.url.includes("/big-body")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        const chunk = "a".repeat(256 * 1024);
+        for (let i = 0; i < 10; i += 1) res.write(chunk);
+        res.end();
+        return;
+      }
       if (req.url.includes("/v1/models")) {
         res.writeHead(200, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ data: [{ id: "deepseek-reasoner" }, { id: "kimi-k2-thinking" }] }));
@@ -320,9 +329,19 @@ async function runExternalAndBypassTests(tempRoot) {
         res.end(JSON.stringify({ content: [{ type: "text", text: "Anthropic mock ok [CONSENSUS]" }], usage: { input_tokens: 12, output_tokens: 8 } }));
         return;
       }
+      let bodyObj = null;
       try {
-        if (raw) capturedChatBodies.push(JSON.parse(raw));
+        if (raw) {
+          bodyObj = JSON.parse(raw);
+          capturedChatBodies.push(bodyObj);
+        }
       } catch {}
+      if (bodyObj && bodyObj.reasoning_effort && rejectEffortOnce) {
+        rejectEffortOnce = false;
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "Unsupported parameter: reasoning_effort" } }));
+        return;
+      }
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: "OpenAI mock ok [CONSENSUS]" } }], usage: { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 } }));
     });
@@ -406,6 +425,46 @@ async function runExternalAndBypassTests(tempRoot) {
     const stdBody = capturedChatBodies.find((b) => b.model === "gpt-4o-mini");
     assert.ok(reasonBody && reasonBody.max_tokens === 8192 && reasonBody.temperature === undefined, "Reasoning model must send max_tokens=8192 and omit temperature");
     assert.ok(stdBody && stdBody.max_tokens === 2048 && stdBody.temperature === 0.4, "Standard model must send max_tokens=2048 and temperature=0.4");
+
+    // Regression v0.3.2: prefixed reasoning model openai/o3-mini + HTTP 400 retry without reasoning_effort
+    capturedChatBodies.length = 0;
+    await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 19, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-or", label: "OR-O3", protocol: "openai", baseUrl: base, modelId: "openai/o3-mini", effort: "high", apiKey: "sk-or-7890" } },
+    });
+    const orCall = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 20, method: "tools/call",
+      params: { name: "council_panel", arguments: { op: "call_external", sessionId: "ext-or", seatIds: ["ext:p-or"], prompt: "测前缀与回退" } },
+    });
+    assert.equal(orCall.result.isError, undefined, "HTTP 400 reasoning_effort should retry and succeed");
+    assert.equal(capturedChatBodies.length, 2, "Must retry once without reasoning_effort");
+    assert.equal(capturedChatBodies[0].max_tokens, 8192, "openai/o3-mini must match reasoning regex");
+    assert.equal(capturedChatBodies[0].reasoning_effort, "high");
+    assert.equal(capturedChatBodies[1].reasoning_effort, undefined);
+
+    // Regression v0.3.2: secrets mask tightened & no plaintext secrets.json.bak
+    assert.equal(maskSecret("sk-1234567890abcd"), "••••abcd");
+    assert.equal(maskSecret("123456"), "••••");
+    assert.equal(fsSync.existsSync(path.join(dataDir, "secrets.json.bak")), false, "Must not keep plaintext secrets.json.bak");
+
+    // Regression v0.3.2: 2MB streaming response cap
+    await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 21, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-big", label: "Big-Mock", protocol: "openai", baseUrl: `${base}/big-body`, modelId: "gpt-4o-mini", apiKey: "sk-big" } },
+    });
+    const bigRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 22, method: "tools/call",
+      params: { name: "council_panel", arguments: { op: "call_external", sessionId: "ext-big", seatIds: ["ext:p-big"], prompt: "测2MB" } },
+    });
+    assert.equal(bigRes.result.isError, true, "Oversized response must fail");
+    assert.ok(bigRes.result.content[0].text.includes("2MB"), "Error must cite 2MB cap");
+
+    // Regression v0.3.2: council_panel rejects undocumented unknown arguments
+    const unkRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 23, method: "tools/call",
+      params: { name: "council_panel", arguments: { op: "get", bogusParam: 1 } },
+    });
+    assert.equal(unkRes.result.isError, true, "Unknown parameter on council_panel must be rejected");
   } finally {
     mockServer.close();
   }
@@ -650,6 +709,7 @@ async function runDockSidecarUnitTests() {
     { id: "p1", type: "page", url: "http://127.0.0.1:5000/app", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/p1" },
     { id: "p2", type: "page", url: "devtools://devtools/bundled/inspector.html", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/p2" },
     { id: "p3", type: "page", url: "http://127.0.0.1:5000/app", webSocketDebuggerUrl: "ws://evil.example.com:9222/devtools/page/p3" },
+    { id: "p4", type: "page", url: "https://evil.example.com/page", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/p4" },
   ];
   const filtered = filterLoopbackPageTargets(mockPages, 9222);
   assert.equal(filtered.length, 1);
@@ -721,7 +781,9 @@ async function runMcpFramingTests(tempRoot) {
       if (replies.size >= 5) {
         clearTimeout(timer);
         try {
+          const pluginManifest = JSON.parse(fsSync.readFileSync(path.join(REPO_ROOT, "plugin.json"), "utf8"));
           assert.equal(replies.get(1).result.serverInfo.name, "agy-council");
+          assert.equal(replies.get(1).result.serverInfo.version, pluginManifest.version, "MCP serverInfo.version must match plugin.json");
           const tools = replies.get(2).result.tools;
           assert.equal(tools.length, 5);
           const entrypoints = tools[0]._meta["com.google.antigravity/ui"].entrypoints;
@@ -735,6 +797,8 @@ async function runMcpFramingTests(tempRoot) {
           assert.equal(replies.get(3).result.resources[0].mimeType, "text/html;profile=mcp-app");
           const html = replies.get(4).result.contents[0].text;
           assert.ok(html.includes("ui/initialize") && html.includes("2026-01-26"));
+          assert.ok(html.includes(`version: "${pluginManifest.version}"`), "panel appInfo.version must match plugin.json");
+          assert.ok(html.includes('$("prov-key").value = ""; providerOpen = false'), "panel must clear API key input on save");
           assert.equal(replies.get(5).result.structuredContent.config.mode, "guided");
           child.kill();
           resolve();
@@ -835,6 +899,54 @@ async function runMcpFramingTests(tempRoot) {
   });
 }
 
+async function runCrossProcessConcurrencyTests(tempRoot) {
+  const dataDir = path.join(tempRoot, "race-data");
+  const storeModUrl = new URL("../src/state-store.mjs", import.meta.url).href;
+  const secretModUrl = new URL("../src/secret-store.mjs", import.meta.url).href;
+  const scriptPath = path.join(tempRoot, "race-worker.mjs");
+  await fs.writeFile(
+    scriptPath,
+    `
+import { createCouncilStore } from ${JSON.stringify(storeModUrl)};
+import { createSecretStore } from ${JSON.stringify(secretModUrl)};
+const [role, dir] = process.argv.slice(2);
+const store = createCouncilStore({ dataDir: dir });
+const secrets = createSecretStore(dir);
+for (let i = 0; i < 8; i += 1) {
+  if (role === "a") {
+    await store.saveExternalProvider({ id: "pa-" + i, label: "PA" + i, protocol: "openai", baseUrl: "https://example.com", modelId: "m-" + i, apiKey: "sk-pa-" + i, autoSelect: false });
+    await secrets.setSecret("ka-" + i, "val-a-" + i);
+  } else {
+    await store.controlSession({ sessionId: "race-s", control: "interject", text: "note-" + i });
+    await secrets.setSecret("kb-" + i, "val-b-" + i);
+  }
+}
+`,
+    "utf8"
+  );
+  const env = { ...process.env };
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  const runWorker = (role) =>
+    new Promise((resolve, reject) => {
+      const child = spawn(process.execPath, [scriptPath, role, dataDir], { env, windowsHide: true });
+      let stderr = "";
+      child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
+      child.on("error", reject);
+      child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`race worker ${role} exit=${code}: ${stderr}`))));
+    });
+  await Promise.all([runWorker("a"), runWorker("b")]);
+  const verify = createStoreFromEntry({ dataDir });
+  const snap = verify.getSnapshot("race-s");
+  assert.equal(snap.config.externalProviders.length, 8, "Concurrent provider writes must not be lost");
+  assert.equal(snap.session.rounds.length, 8, "Concurrent interjection rounds must not be lost");
+  const secJson = JSON.parse(await fs.readFile(path.join(dataDir, "secrets.json"), "utf8"));
+  for (let i = 0; i < 8; i += 1) {
+    assert.equal(secJson[`ka-${i}`], `val-a-${i}`);
+    assert.equal(secJson[`kb-${i}`], `val-b-${i}`);
+  }
+  assert.equal(fsSync.existsSync(path.join(dataDir, "secrets.json.bak")), false);
+}
+
 async function main() {
   const home = os.homedir();
   const realConfigDir = path.join(home, ".gemini", "config");
@@ -845,6 +957,7 @@ async function main() {
     await runStaticHygieneChecks();
     await runStoreUnitTests(tempRoot);
     await runExternalAndBypassTests(tempRoot);
+    await runCrossProcessConcurrencyTests(tempRoot);
     await runDockSidecarUnitTests();
     await runMcpFramingTests(tempRoot);
   } finally {

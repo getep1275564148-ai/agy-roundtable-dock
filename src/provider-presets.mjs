@@ -3,8 +3,8 @@
  * Stores zero API keys: keys remain strictly isolated in secrets.json.
  */
 import fsSync from "node:fs";
-import fs from "node:fs/promises";
 import path from "node:path";
+import { withFileLock, writeJsonAtomically } from "./file-lock.mjs";
 import { VALID_PROTOCOLS } from "./council-helpers.mjs";
 
 export const BUILTIN_PROVIDER_PRESETS = Object.freeze([
@@ -189,7 +189,9 @@ export function parseProviderPluginJson(rawJson) {
 }
 
 export function createProviderPluginStore(dataDir) {
-  const pluginsPath = path.join(path.resolve(dataDir), "provider-plugins.json");
+  const resolvedDir = path.resolve(dataDir);
+  const pluginsPath = path.join(resolvedDir, "provider-plugins.json");
+  const lockDir = path.join(resolvedDir, "provider-plugins.lock");
 
   function loadPluginsSync() {
     try {
@@ -216,27 +218,28 @@ export function createProviderPluginStore(dataDir) {
   async function importPlugins(rawJson) {
     const parsed = parseProviderPluginJson(rawJson);
     if (!parsed.ok) return parsed;
-    const current = loadPluginsSync();
-    const map = new Map(current.map((p) => [p.id, p]));
-    for (const p of parsed.plugins) map.set(p.id, p);
-    const merged = [...map.values()].slice(0, 60);
-    await fs.mkdir(path.dirname(pluginsPath), { recursive: true });
-    const tmp = `${pluginsPath}.tmp.${process.pid}.${Date.now()}`;
-    await fs.writeFile(tmp, JSON.stringify({ version: 1, plugins: merged }, null, 2), "utf8");
-    await fs.rename(tmp, pluginsPath);
+    await withFileLock(lockDir, async () => {
+      const current = loadPluginsSync();
+      const map = new Map(current.map((p) => [p.id, p]));
+      for (const p of parsed.plugins) map.set(p.id, p);
+      const merged = [...map.values()].slice(0, 60);
+      await writeJsonAtomically(pluginsPath, JSON.stringify({ version: 1, plugins: merged }, null, 2));
+    });
     return { ok: true, imported: parsed.plugins, presets: listAllPresets() };
   }
 
   async function removePlugin(id) {
     const target = String(id || "").trim();
     if (!target) return { ok: false, error: "缺少插件 ID" };
-    const current = loadPluginsSync();
-    const next = current.filter((p) => p.id !== target);
-    if (next.length === current.length) return { ok: false, error: `未找到自定义供应商插件: ${target}` };
-    await fs.mkdir(path.dirname(pluginsPath), { recursive: true });
-    const tmp = `${pluginsPath}.tmp.${process.pid}.${Date.now()}`;
-    await fs.writeFile(tmp, JSON.stringify({ version: 1, plugins: next }, null, 2), "utf8");
-    await fs.rename(tmp, pluginsPath);
+    let found = false;
+    await withFileLock(lockDir, async () => {
+      const current = loadPluginsSync();
+      const next = current.filter((p) => p.id !== target);
+      if (next.length === current.length) return;
+      found = true;
+      await writeJsonAtomically(pluginsPath, JSON.stringify({ version: 1, plugins: next }, null, 2));
+    });
+    if (!found) return { ok: false, error: `未找到自定义供应商插件: ${target}` };
     return { ok: true, presets: listAllPresets() };
   }
 

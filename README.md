@@ -4,7 +4,7 @@
 
 **简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
 
-[![Version: v0.3.1](https://img.shields.io/badge/version-v0.3.1-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.3.2](https://img.shields.io/badge/version-v0.3.2-60a5fa.svg)](CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构与测试)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#一键安装)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -31,7 +31,7 @@
 ### 3. 去偏盲构与额度保护机制
 - **先盲构四栏硬模板（`blind_first`）**：强制校验 `[目标]` / `[硬约束]` / `[实测事实]` / `[待解问题]` 四个分段（缺栏提示补齐，不丢弃内容），首轮隐去主模型预设思路。
 - **红队挑刺模式（`red_team`）**：针对已有方案或故障排查，严格拆分客观事实与待审假设。
-- **零工具纯思考 + 反向点单补料**：顾问禁止扫仓库或执行命令，信息不足时输出 `[NEED_INFO]` 由主模型摘要补料。
+- **协议级纯思考与反向点单补料**：通过 `SKILL.md` 与内置提示词约定顾问仅做思考、不扫仓库或执行命令（信息不足时输出 `[NEED_INFO]` 由主模型摘要补料）。*注：当前属于提示词/协议约束，尚未引入独立工具权限沙箱。*
 - **省额度组合护栏**：
   - `1800 / 3000` 字简报上限两档快捷切换；
   - 跨议题或累计轮次偏长时自动弹出「重开空白顾问」提醒（可忽略，绝不强清）；
@@ -46,10 +46,10 @@
 - 严格校对真实可用原生 Claude 模型列表，遇不可用或额度耗尽立即停手报错，绝不拿其他模型冒充。
 
 ### 5. 本地安全与双进程一致性
-- **密钥隔离存储**：所有 API Key 仅保存在本机 `<dataDir>/secrets.json`，永不写入 `state.json`、永不下发到 UI 或模型上下文（仅展示脱敏掩码）。在 macOS / Linux 上设置 `0600` 文件权限；在 **Windows** 上依赖当前用户目录 ACL 隔离（`fs.chmod` 在 Win32 上近似 no-op，完整威胁模型见 [SECURITY.md](SECURITY.md)）。
-- **报错与响应防护**：Gemini 拉取模型改用 `x-goog-api-key` 请求头；响应体 `2 MB` 上限流式读取；错误回显先截断再正则脱敏 `Bearer` / `sk-` / `AIza` / `?key=`。
-- **双进程并发写安全**：MCP 服务端与 Dock sidecar 进程共享 `state.json`，采用 `mkdir` 原子锁目录 + 锁内重读 + 单调 `rev` CAS 乐观重放 + Windows `EPERM/EBUSY` 退避重试 + `.bak` 损坏兜底。
-- **渲染安全**：CDP 仅连接回环地址（`127.0.0.1 / localhost / ::1`），动态内容统一 HTML 转义，MCP App 消息校验 `event.source`。
+- **密钥隔离存储**：所有 API Key 仅保存在本机 `<dataDir>/secrets.json`（不保留明文 `.bak` 副本），永不写入 `state.json`、永不下发到 UI 或模型上下文（仅展示末 4 位掩码 `••••abcd`；保存成功后自动清空密码输入框）。在 macOS / Linux 上设置 `0600` 文件权限；在 **Windows** 上依赖当前用户目录 ACL 隔离（`fs.chmod` 在 Win32 上近似 no-op，完整威胁模型见 [SECURITY.md](SECURITY.md)）。
+- **报错与响应防护**：Gemini 拉取模型改用 `x-goog-api-key` 请求头；响应体 `2 MB` 上限流式读取；错误回显先截断再正则脱敏 `Bearer` / `sk-` / `AIza` / `?key=`；OpenAI 兼容推理端点遇 `reasoning_effort` HTTP 400 自动回退重试一次。
+- **跨进程写安全**：`state.json`、`secrets.json` 与 `provider-plugins.json` 共享同一套原子 `mkdir` 文件锁 + 锁内重读-修改-写事务 + 单调 `rev` 计数器 + Windows `EPERM/EBUSY/EACCES` 退避重试（仅 `state.json` 额外保留 `.bak` 读取兜底）。
+- **渲染安全**：CDP 仅连接回环地址（`127.0.0.1 / localhost / ::1`）并校验页面 `target.url` 来源白名单（Antigravity/Electron 协议或回环 HTTP），动态内容统一 HTML 转义，MCP App 消息校验 `event.source`。
 - **单点真相架构**：`dist/mcp-server.mjs` 仅是 14 行薄入口（直接导入 `../src/mcp-server.mjs`，无构建漂移）；`install.ps1` 与 `install.sh` 仅负责定位 Node / Antigravity 运行时并透传参数给 `scripts/install.mjs`。
 
 ---
@@ -100,7 +100,7 @@ flowchart LR
 
 | 维度 | 当前状态 |
 | :--- | :--- |
-| **Node.js 版本** | 核心 MCP 服务与测试套件要求 `>= 18`；悬浮 Dock CDP sidecar 依赖内置 `globalThis.WebSocket`（需 **Node `>= 22`**，未安装时自动复用 Antigravity 内核 `v24`，开箱可用）。 |
+| **Node.js 版本** | 安装器优先选择系统 **Node `>= 22`**（满足悬浮 Dock CDP sidecar 所需的内置 `globalThis.WebSocket`），若系统仅装 Node 18–21 则优先复用 Antigravity 内核（`v24`）；核心 MCP 与测试套件最低兼容 `>= 18`。 |
 | **宿主注入降级** | Dock sidecar 每 `1.5s` 自动探测与重挂，状态记录于 `<dataDir>/dock-diag.log`；若宿主页面 DOM 改版导致底栏胶囊暂未挂载，左侧导航栏与右侧辅助栏 SEP-1865 面板仍可独立完整使用。 |
 | **界面语言（i18n）** | 当前文档为中英双语，插件 UI 与默认提示词模板目前为**简体中文**；英文 UI 本地化仍在规划中。 |
 | **可访问性（a11y）** | 悬浮抽屉支持拖拽、位置记忆与关闭按钮；完整的键盘焦点陷阱与 ARIA 标签体系将在后续版本补齐。 |
@@ -153,7 +153,8 @@ agy-roundtable-dock/
 │   ├── council-helpers.mjs    # 分组/脱敏/四栏校验/跨阶段提示/纪要生成
 │   ├── state-io.mjs           # mkdir 原子锁、CAS 持久化与 .bak 兜底
 │   ├── state-store.mjs        # 会话状态机与 24h 模型列表缓存
-│   ├── secret-store.mjs       # 独立 secrets.json 隔离存取
+│   ├── file-lock.mjs          # 共享跨进程原子 mkdir 文件锁与安全重命名
+│   ├── secret-store.mjs       # 独立 secrets.json 隔离存取（无明文 .bak）
 │   ├── provider-presets.mjs   # 15 个内置预设与 JSON 插件导入
 │   ├── external-client.mjs    # 零依赖 OpenAI/Anthropic/Gemini 客户端
 │   ├── mcp-handlers.mjs       # 工具 Schema 与并发外部调用编排
