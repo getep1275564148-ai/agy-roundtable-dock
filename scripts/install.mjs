@@ -20,6 +20,7 @@ const RUNTIME_FILES = [
   "assets/logo.svg",
   "skills/council/SKILL.md",
   "src/council-helpers.mjs",
+  "src/ui-i18n.mjs",
   "src/verdict-gate.mjs",
   "src/blocker-crosscheck.mjs",
   "src/file-lock.mjs",

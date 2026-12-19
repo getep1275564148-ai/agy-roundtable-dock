@@ -70,6 +70,7 @@ export function startDockSidecar() {
             selectedModel: msg.selectedModel,
             selectedSeats: msg.selectedSeats,
             uiDensity: msg.uiDensity,
+            uiLocale: msg.uiLocale,
             briefCharLimit: msg.briefCharLimit,
             bypassArmorForAdvisor: msg.bypassArmorForAdvisor,
             sessionId: msg.sessionId,

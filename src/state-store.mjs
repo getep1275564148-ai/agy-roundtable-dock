@@ -26,6 +26,7 @@ import { validateBaseUrl } from "./external-client.mjs";
 import { createProviderPluginStore } from "./provider-presets.mjs";
 import { createSecretStore } from "./secret-store.mjs";
 import { createStatePersistence } from "./state-io.mjs";
+import { VALID_UI_LOCALES } from "./ui-i18n.mjs";
 
 export {
   DEFAULT_CONFIG,
@@ -35,6 +36,7 @@ export {
   VALID_MODES,
   VALID_PHASES,
   VALID_STRATEGIES,
+  VALID_UI_LOCALES,
   buildMinutesMarkdown,
   estimateTokens,
   resolveClaudeModel,
@@ -67,6 +69,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
       externalProviders: [],
       bypassArmorForAdvisor: true,
       blockerCrossCheck: false,
+      uiLocale: DEFAULT_CONFIG.uiLocale,
     },
     activeSessionId: "default",
     sessions: {
@@ -153,7 +156,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function setConfig({
-    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, briefCharLimit, bypassArmorForAdvisor, blockerCrossCheck, sessionId,
+    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, uiLocale, briefCharLimit, bypassArmorForAdvisor, blockerCrossCheck, sessionId,
   } = {}) {
     let changed = false, guardChanged = false, targetSid = sessionId;
     const outcome = await io.mutateAndPersist(state, () => {
@@ -204,6 +207,11 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
         const d = String(uiDensity).trim().toLowerCase();
         if (!VALID_DENSITIES.has(d)) return { skipPersist: true, value: { ok: false, error: `无效面板复杂度: ${uiDensity}` } };
         state.config.uiDensity = d;
+      }
+      if (uiLocale !== undefined) {
+        const loc = String(uiLocale).trim();
+        if (!VALID_UI_LOCALES.has(loc)) return { skipPersist: true, value: { ok: false, error: `无效界面语言: ${uiLocale}，仅支持 zh-CN / en-US` } };
+        state.config.uiLocale = loc;
       }
       if (briefCharLimit !== undefined) {
         const num = Number(briefCharLimit);

@@ -4,7 +4,8 @@
  * split-pill model seat controls (left=toggle, right=effort/edit), and cadence controls.
  */
 import crypto from "node:crypto";
-import { OVERLAY_A11Y_RUNTIME_FN, OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
+import { UI_I18N_RUNTIME_JS } from "../../src/ui-i18n.mjs";
+import { OVERLAY_A11Y_RUNTIME_FN, OVERLAY_I18N_SYNC_RUNTIME_FN, OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
 import { OVERLAY_CSS_RUNTIME_FN, OVERLAY_HELPERS_RUNTIME_FN, OVERLAY_SHELL_HTML } from "./overlay-styles.mjs";
 
 export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilInvoke" } = {}) {
@@ -16,9 +17,11 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
     if (prev && prev.owner === OWNER) return "already-active";
     if (prev && typeof prev.dispose === "function") { try { prev.dispose(); } catch {} }
 
+    ${UI_I18N_RUNTIME_JS}
     ${OVERLAY_CSS_RUNTIME_FN}
     ${OVERLAY_HELPERS_RUNTIME_FN}
     ${OVERLAY_A11Y_RUNTIME_FN}
+    ${OVERLAY_I18N_SYNC_RUNTIME_FN}
     ${OVERLAY_PROVIDER_FORM_RUNTIME_FN}
 
     let disposed = false, btnHost = null, drawerHost = null, pinned = false;
@@ -38,7 +41,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
     const submitToComposer = async (text) => {
       const box = findComposerBox();
       const editor = box && box.querySelector('[contenteditable="true"], textarea');
-      if (!editor) { notify("未找到活跃输入框，请先点击输入框", true); return false; }
+      if (!editor) { notify(tt("toastNoComposer"), true); return false; }
       editor.focus();
       if (editor.tagName === "TEXTAREA") {
         editor.value = text;
@@ -63,9 +66,11 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
     const getCfg = () => (lastState && lastState.config) || {
       mode: "guided", cadence: "auto_consensus", maxAutoRounds: 6,
       selectedModel: "Claude Opus 5.5 (High)", selectedSeats: ["native:Claude Opus 5.5 (High)"],
-      uiDensity: "standard", briefCharLimit: 1800,
+      uiDensity: "standard", uiLocale: "zh-CN", briefCharLimit: 1800,
       knownClaudeModels: ["Claude Opus 5.5 (High)"], externalProviders: [], providerPresets: [], bypassArmorForAdvisor: true,
     };
+    const getLoc = () => normLocale(getCfg().uiLocale);
+    const tt = (k, fb) => uiT(getLoc(), k, fb);
     const getSess = () => (lastState && lastState.session) || {
       phase: "IDLE", roundCount: 0, claudeReplies: 0, externalReplies: 0,
       totalChars: 0, estClaudeTokens: 0, estExternalTokens: 0, rounds: [], conclusion: {},
@@ -138,24 +143,25 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       }
       closeDrawer(true); renderButton();
     };
-    const syncPresets = (root) => fillPresetOptions(root.getElementById("p-preset"), getCfg().providerPresets, lastPresetsSig);
-    const applyPresetToForm = (root, presetId, forceMid = true) => applyPresetFields(root, getCfg().providerPresets, presetId, forceMid);
-    const populateProvForm = (root, prov) => fillProviderForm(root, getCfg().providerPresets, prov, lastPresetsSig);
+    const syncPresets = (root) => fillPresetOptions(root.getElementById("p-preset"), getCfg().providerPresets, lastPresetsSig, getLoc());
+    const applyPresetToForm = (root, presetId, forceMid = true) => applyPresetFields(root, getCfg().providerPresets, presetId, forceMid, getLoc());
+    const populateProvForm = (root, prov) => fillProviderForm(root, getCfg().providerPresets, prov, lastPresetsSig, getLoc());
 
     const ensureShell = (root) => {
       if (root.getElementById("d-win")) return;
       root.innerHTML = ${OVERLAY_SHELL_HTML};
       const winEl = root.getElementById("d-win");
-      bindHeaderDrag(root.getElementById("d-hdr"), winEl, () => dragPos, (p) => { dragPos = p; }, () => { repositionDrawer(); notify("已恢复默认位置"); }, (p) => applyWinPos(winEl, p));
+      bindHeaderDrag(root.getElementById("d-hdr"), winEl, () => dragPos, (p) => { dragPos = p; }, () => { repositionDrawer(); notify(tt("toastPosReset")); }, (p) => applyWinPos(winEl, p));
 
       root.getElementById("d-cls").onclick = () => { closeDrawer(true); renderButton(); };
       root.getElementById("d-pin").onclick = () => { pinned = !pinned; lastDrawerSig = ""; renderDrawer(); };
+      root.getElementById("d-lang").onclick = () => { const next = getLoc() === "en-US" ? "zh-CN" : "en-US"; applyOptimisticCfg({ uiLocale: next }); invoke({ action: "setConfig", uiLocale: next }); notify(uiT(next, "toastLocaleSwitched")); };
       root.getElementById("d-mode").onclick = (e) => {
         const b = e.target.closest("button[data-m]");
         if (!b) return;
         applyOptimisticCfg({ mode: b.dataset.m });
         invoke({ action: "setConfig", mode: b.dataset.m });
-        notify("已切换档位（0 token 生效）");
+        notify(tt("toastModeSwitched"));
       };
       root.getElementById("d-den").onclick = (e) => {
         const b = e.target.closest("button[data-d]");
@@ -166,7 +172,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         if (!b) return;
         applyOptimisticCfg({ cadence: b.dataset.c });
         invoke({ action: "setConfig", cadence: b.dataset.c });
-        notify(b.dataset.c === "step_manual" ? "已切为手动逐轮" : "已切为自动多轮至共识");
+        notify(tt(b.dataset.c === "step_manual" ? "toastCadStep" : "toastCadAuto"));
       };
       root.getElementById("d-brf-seg").onclick = (e) => {
         const b = e.target.closest("button[data-b]");
@@ -174,9 +180,9 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         const lim = Number(b.dataset.b);
         applyOptimisticCfg({ briefCharLimit: lim });
         invoke({ action: "setConfig", briefCharLimit: lim });
-        notify("简报上限已切换为 ≤" + lim + " 字");
+        notify(tt("toastBriefPrefix") + lim + tt("toastBriefSuffix"));
       };
-      root.getElementById("d-rst-now").onclick = () => { invoke({ action: "control", control: "reset" }); notify("已标记重置：下次开启全新空白顾问"); };
+      root.getElementById("d-rst-now").onclick = () => { invoke({ action: "control", control: "reset" }); notify(tt("toastResetMarked")); };
       root.getElementById("d-rst-dis").onclick = () => { invoke({ action: "control", control: "dismiss_reset_hint" }); };
       root.getElementById("d-seats").onclick = (e) => {
         const cfg = getCfg();
@@ -192,7 +198,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
           const isOn = seats.some((s) => famIds.has(s));
           if (isOn) {
             const next = seats.filter((s) => !famIds.has(s));
-            if (next.length === 0) return notify("至少保留 1 个参会模型", true);
+            if (next.length === 0) return notify(tt("toastMinSeat"), true);
             if (activeFamily === fam) activeFamily = "";
             applyOptimisticSeats(next);
             invoke({ action: "setConfig", selectedSeats: next });
@@ -217,7 +223,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         if (togExt) {
           const sid = "ext:" + togExt.dataset.extToggle;
           const next = seats.includes(sid) ? seats.filter((s) => s !== sid) : [...seats, sid];
-          if (next.length === 0) return notify("至少保留 1 个参会模型", true);
+          if (next.length === 0) return notify(tt("toastMinSeat"), true);
           applyOptimisticSeats(next);
           invoke({ action: "setConfig", selectedSeats: next });
           return;
@@ -241,7 +247,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
           if (p) { prevExtModel = { id, modelId: p.modelId, effort: p.effort || "auto" }; p.effort = eff; }
           lastDrawerSig = ""; renderDrawer();
           invoke({ action: "switchExtModel", id, effort: eff });
-          notify("已切换思考强度：" + (eff === "auto" ? "默认" : eff));
+          notify(tt("toastEffortSwitched") + (eff === "auto" ? tt("effortDefault") : eff));
           return;
         }
         const extModBtn = e.target.closest("button[data-ext-mod]");
@@ -254,7 +260,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
           return;
         }
         const extFet = e.target.closest("button[data-ext-fetch]");
-        if (extFet) { invoke({ action: "fetchModels", id: extFet.dataset.extFetch, source: "tray" }); notify("正在拉取最新模型..."); return; }
+        if (extFet) { invoke({ action: "fetchModels", id: extFet.dataset.extFetch, source: "tray" }); notify(tt("toastFetchingLatest")); return; }
         const extCfg = e.target.closest("button[data-ext-cfg]");
         if (extCfg) {
           const id = extCfg.dataset.extCfg;
@@ -276,7 +282,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         activeFamily = "";
         applyOptimisticSeats(next);
         invoke({ action: "setConfig", selectedSeats: next });
-        notify("已切换强度：" + mod);
+        notify(tt("toastNativeEffSwitched") + mod);
       };
       if (effIn.addEventListener) effIn.addEventListener("change", (e) => {
         const sel = e.target && e.target.id === "d-ext-sel" ? e.target : null;
@@ -294,7 +300,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         lastDrawerSig = ""; renderDrawer();
       };
       const uiCtx = {
-        getCfg, getSess, invoke, notify, submitToComposer, closeDrawer, seatLabel, applyPresetToForm,
+        getCfg, getSess, invoke, notify, submitToComposer, closeDrawer, seatLabel, applyPresetToForm, t: tt, getLoc,
         isPinned: () => pinned,
         getEditingId: () => editingProviderId,
         getFormModels: () => formModels,
@@ -333,8 +339,9 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const cfg = getCfg();
       const sess = getSess();
       const dark = isDark();
+      const loc = normLocale(cfg.uiLocale);
       const seatCnt = Array.isArray(cfg.selectedSeats) ? cfg.selectedSeats.length : 1;
-      const sig = [dark, cfg.mode, sess.phase, sess.roundCount || 0, seatCnt, Boolean(drawerHost)].join(":");
+      const sig = [dark, loc, cfg.mode, sess.phase, sess.roundCount || 0, seatCnt, Boolean(drawerHost)].join(":");
       if (sig === lastBtnSig) return;
       lastBtnSig = sig;
 
@@ -342,10 +349,11 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         : sess.phase === "ROUND_PAUSED" ? "#38bdf8"
         : sess.phase === "SLEEPING" ? "#34d399" : sess.phase === "ERROR" ? "#f87171"
         : cfg.mode === "auto" ? "#34d399" : cfg.mode === "guided" ? "#60a5fa" : "#94a3b8";
-      const label = sess.phase === "DEBATING" ? "顾问 · 讨论中(" + (sess.roundCount || 0) + ")"
-        : sess.phase === "ROUND_PAUSED" ? "顾问 · 待推进"
-        : seatCnt > 1 ? "圆桌(" + seatCnt + ") · " + (MODE_TEXT[cfg.mode] || "询问")
-        : "顾问 · " + (MODE_TEXT[cfg.mode] || "询问");
+      const modeTxt = uiT(loc, cfg.mode === "off" ? "modeOff" : cfg.mode === "auto" ? "modeAuto" : "modeGuided");
+      const label = sess.phase === "DEBATING" ? uiT(loc, "pillDebating") + "(" + (sess.roundCount || 0) + ")"
+        : sess.phase === "ROUND_PAUSED" ? uiT(loc, "pillPaused")
+        : seatCnt > 1 ? uiT(loc, "pillRoundtable") + "(" + seatCnt + ") · " + modeTxt
+        : uiT(loc, "pillAdvisor") + " · " + modeTxt;
       const bg = dark ? "rgba(24,29,46,0.86)" : "rgba(255,255,255,0.92)";
       const fg = dark ? "#e2e8f0" : "#1e293b";
       const bd = drawerHost ? "1px solid #60a5fa" : ("1px solid " + (dark ? "rgba(148,163,184,0.28)" : "rgba(15,23,42,0.16)"));
@@ -353,7 +361,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         "<style>.pill{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border-radius:999px;border:" + bd +
         ";background:" + bg + ";color:" + fg + ";font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;backdrop-filter:blur(10px);}" +
         ".pill:hover{border-color:#60a5fa;}.pill:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}.dot{width:7px;height:7px;border-radius:50%;background:" + dotColor + ";}</style>" +
-        '<button type="button" class="pill" aria-expanded="' + (drawerHost ? "true" : "false") + '" aria-controls="agy-council-dock-drawer" aria-label="' + (drawerHost ? "收起圆桌顾问面板" : "打开圆桌顾问面板") + '" title="打开圆桌顾问面板"><span class="dot"></span><span>✦ ' + label + "</span></button>";
+        '<button type="button" class="pill" aria-expanded="' + (drawerHost ? "true" : "false") + '" aria-controls="agy-council-dock-drawer" aria-label="' + esc(uiT(loc, drawerHost ? "pillCloseAria" : "pillOpenAria")) + '" title="' + esc(uiT(loc, "pillTitle")) + '"><span class="dot"></span><span>✦ ' + esc(label) + "</span></button>";
       btnHost.shadowRoot.querySelector(".pill").onclick = (ev) => {
         ev.stopPropagation();
         if (drawerHost) closeDrawer(true); else openDrawer();
@@ -369,6 +377,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
 
       const cfg = getCfg();
       const sess = getSess();
+      const loc = normLocale(cfg.uiLocale);
       const density = cfg.uiDensity || "standard";
       const cadence = cfg.cadence || "auto_consensus";
       const isCompact = density === "compact";
@@ -390,9 +399,10 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
           root.getElementById("d-sty").textContent = buildOverlayCss({ width, bg, card, fg, muted, bd });
         }
 
-        const [pTxt, pCol] = PHASE_MAP[sess.phase] || PHASE_MAP.IDLE;
+        applyDockLocale(root, loc);
+        const [, pCol] = PHASE_MAP[sess.phase] || PHASE_MAP.IDLE;
         const phEl = root.getElementById("d-phase");
-        phEl.textContent = pTxt;
+        phEl.textContent = uiT(loc, "phase" + (PHASE_MAP[sess.phase] ? sess.phase : "IDLE"));
         phEl.style.borderColor = pCol;
         phEl.style.color = pCol;
         root.getElementById("d-pin").className = "ib" + (pinned ? " on" : "");
@@ -400,7 +410,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         for (const b of root.getElementById("d-den").querySelectorAll("button")) b.className = b.dataset.d === density ? "on" : "";
         for (const b of root.getElementById("d-mode").querySelectorAll("button")) b.className = b.dataset.m === cfg.mode ? "on" : "";
         const mhint = root.getElementById("d-mhint");
-        mhint.textContent = MODE_DESC[cfg.mode] || MODE_DESC.guided;
+        mhint.textContent = uiT(loc, cfg.mode === "off" ? "modeDescOff" : cfg.mode === "auto" ? "modeDescAuto" : "modeDescGuided");
         mhint.className = isCompact ? "hint hidden" : "hint";
 
         const cadEl = root.getElementById("d-cad");
@@ -410,7 +420,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         if (brfSeg) for (const b of brfSeg.querySelectorAll("button")) b.className = Number(b.dataset.b) === Number(cfg.briefCharLimit || 1800) ? "on" : "";
         const rh = sess.resetHint || {};
         const rhEl = root.getElementById("d-rst-hint");
-        if (rhEl) { rhEl.className = (!isCompact && rh.needed) ? "rhint" : "rhint hidden"; const rt = root.getElementById("d-rst-txt"); if (rt && rh.needed) rt.textContent = "💡 " + (rh.reason || "建议重开空白顾问"); }
+        if (rhEl) { rhEl.className = (!isCompact && rh.needed) ? "rhint" : "rhint hidden"; const rt = root.getElementById("d-rst-txt"); if (rt && rh.needed) rt.textContent = "💡 " + (rh.reason || uiT(loc, "resetHintDefault")); }
 
         const groups = groupFamilies(cfg.knownClaudeModels || []);
         const seats = Array.isArray(cfg.selectedSeats) ? cfg.selectedSeats : [];
@@ -423,7 +433,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         const ptgl = root.getElementById("d-ptgl");
         ptgl.className = isCompact ? "btn hidden" : ("btn" + (providerOpen && !editingProviderId ? " on" : ""));
 
-        root.getElementById("d-seats").innerHTML = renderNativeSeatsHtml(groups, seats, famEffortMem, activeFamily) + (isCompact ? "" : renderExtSeatsHtml(extProviders, seats, activeExtId));
+        root.getElementById("d-seats").innerHTML = renderNativeSeatsHtml(groups, seats, famEffortMem, activeFamily, loc) + (isCompact ? "" : renderExtSeatsHtml(extProviders, seats, activeExtId, loc));
 
         const activeGroup = groups.find((g) => g.family === activeFamily) || null;
         const activeExt = !activeGroup && activeExtId ? extProviders.find((p) => p.id === activeExtId) : null;
@@ -431,8 +441,8 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         if (activeGroup || activeExt) {
           const effIn = root.getElementById("d-eff-in");
           effIn.innerHTML = activeGroup
-            ? '<div class="eff-bar"><div class="seg">' + activeGroup.variants.map((v) => '<button type="button" data-mod="' + esc(v.model) + '" class="' + (seats.includes("native:" + v.model) ? "on" : "") + '">' + esc(v.effort) + "</button>").join("") + '</div><span class="hint">' + esc(activeGroup.family.replace(/^Claude\\s+/i, "")) + "</span></div>"
-            : renderExtTrayHtml(activeExt, cfg.providerPresets);
+            ? '<div class="eff-bar"><div class="seg">' + activeGroup.variants.map((v) => '<button type="button" data-mod="' + esc(v.model) + '" class="' + (seats.includes("native:" + v.model) ? "on" : "") + '">' + esc(v.effort === "默认" ? uiT(loc, "effortDefault") : v.effort) + "</button>").join("") + '</div><span class="hint">' + esc(activeGroup.family.replace(/^Claude\\s+/i, "")) + "</span></div>"
+            : renderExtTrayHtml(activeExt, cfg.providerPresets, loc);
           alignTrayUnderChip(root.getElementById("d-seats"), effIn);
           effFold.className = "fold open";
         } else {
@@ -445,16 +455,16 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         root.getElementById("d-prov-fold").className = (!isCompact && providerOpen) ? "fold open" : "fold";
         syncDockAriaState(root, { pinned, isCompact, providerOpen, importOpen, effOpen: Boolean(activeGroup || activeExt), density, mode: cfg.mode, cadence, briefCharLimit: cfg.briefCharLimit || 1800 });
 
-        const evalText = seats.length > 1 ? "发起 " + seats.length + " 模型圆桌会诊" : "请 " + parseFam(seatLabel(seats[0] || cfg.selectedModel, cfg)).family + " 评估";
+        const evalText = seats.length > 1 ? uiT(loc, "evalMultiPrefix") + seats.length + uiT(loc, "evalMultiSuffix") : uiT(loc, "evalSinglePrefix") + parseFam(seatLabel(seats[0] || cfg.selectedModel, cfg)).family + uiT(loc, "evalSingleSuffix");
         root.getElementById("d-cmp-act").className = isCompact ? "row" : "row hidden";
         root.getElementById("d-eval-cmp").textContent = evalText;
         root.getElementById("d-met-card").className = isCompact ? "card hidden" : "card";
-        root.getElementById("d-maxr").textContent = "消耗计步器（上限 " + (cfg.maxAutoRounds || 6) + " 轮）";
+        root.getElementById("d-maxr").textContent = uiT(loc, "metricsMaxPrefix") + (cfg.maxAutoRounds || 6) + uiT(loc, "metricsMaxSuffix");
         root.getElementById("d-stats").innerHTML =
-          '<div class="st"><b>' + (sess.roundCount || 0) + '</b>轮次</div>' +
-          '<div class="st"><b>' + (sess.claudeReplies || 0) + "/" + (sess.externalReplies || 0) + '</b>原生/API</div>' +
-          '<div class="st"><b>' + (sess.totalChars || 0) + '</b>字数</div>' +
-          '<div class="st"><b>~' + ((sess.estClaudeTokens || 0) + (sess.estExternalTokens || 0)) + "</b>tok</div>";
+          '<div class="st"><b>' + (sess.roundCount || 0) + "</b>" + esc(uiT(loc, "statRounds")) + "</div>" +
+          '<div class="st"><b>' + (sess.claudeReplies || 0) + "/" + (sess.externalReplies || 0) + "</b>" + esc(uiT(loc, "statNativeApi")) + "</div>" +
+          '<div class="st"><b>' + (sess.totalChars || 0) + "</b>" + esc(uiT(loc, "statChars")) + "</div>" +
+          '<div class="st"><b>~' + ((sess.estClaudeTokens || 0) + (sess.estExternalTokens || 0)) + "</b>" + esc(uiT(loc, "statTok")) + "</div>";
         root.getElementById("d-eval").textContent = evalText;
         root.getElementById("d-pse").disabled = sess.phase !== "DEBATING";
 
@@ -477,19 +487,19 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         const conclCard = root.getElementById("d-concl-card");
         if (!isCompact && hasConcl) {
           conclCard.className = "card";
-          conclCard.innerHTML = '<div class="row" style="margin-bottom:5px;"><b>最新共识结论</b><div class="row" style="gap:4px;"><button type="button" class="btn" id="d-cpy">复制纪要</button><button type="button" class="btn pri" id="d-exe">按共识执行</button></div></div><div style="white-space:pre-wrap;">' + esc(concl.summary || "") + "</div>";
+          conclCard.innerHTML = '<div class="row" style="margin-bottom:5px;"><b>' + esc(uiT(loc, "conclTitleDock")) + '</b><div class="row" style="gap:4px;"><button type="button" class="btn" id="d-cpy">' + esc(uiT(loc, "copyBtn")) + '</button><button type="button" class="btn pri" id="d-exe">' + esc(uiT(loc, "execBtn")) + '</button></div></div><div style="white-space:pre-wrap;">' + esc(concl.summary || "") + "</div>";
         } else if (density === "standard") {
           conclCard.className = "card hint";
-          conclCard.textContent = "当前席位：" + seats.map((s) => seatLabel(s, cfg)).join(" + ") + " · " + (cadence === "step_manual" ? "手动逐轮" : "自动多轮至共识");
+          conclCard.textContent = uiT(loc, "curSeatsPrefix") + seats.map((s) => seatLabel(s, cfg)).join(" + ") + " · " + uiT(loc, cadence === "step_manual" ? "cadenceStepShort" : "cadenceAutoShort");
         } else {
           conclCard.className = "card hidden";
         }
 
         const strmCard = root.getElementById("d-strm-card");
-        if (density === "detailed") { strmCard.className = "card"; strmCard.innerHTML = renderStreamCardHtml(cfg, sess); }
+        if (density === "detailed") { strmCard.className = "card"; strmCard.innerHTML = renderStreamCardHtml(cfg, sess, loc); }
         else { strmCard.className = "card hidden"; }
       } catch (err) {
-        root.innerHTML = '<div class="win" id="d-win" style="position:fixed;right:16px;bottom:80px;width:320px;padding:12px;border-radius:10px;background:#1b1f27;color:#f87171;border:1px solid #f87171;pointer-events:auto;">顾问面板渲染异常：' + esc(err && err.message ? err.message : String(err)) + "</div>";
+        root.innerHTML = '<div class="win" id="d-win" style="position:fixed;right:16px;bottom:80px;width:320px;padding:12px;border-radius:10px;background:#1b1f27;color:#f87171;border:1px solid #f87171;pointer-events:auto;">' + esc(uiT(loc, "renderErrPrefix")) + esc(err && err.message ? err.message : String(err)) + "</div>";
       }
 
       repositionDrawer();
@@ -533,7 +543,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const ar = snap && snap._actionResult;
       if (ar && ar.action === "saveProvider" && pendingSaveReq && ar.reqId === pendingSaveReq) { pendingSaveReq = ""; if (ar.ok) { const pk = drawerHost?.shadowRoot?.getElementById("p-key"); if (pk) pk.value = ""; providerOpen = false; importOpen = false; editingProviderId = ""; } }
       if (ar && ar.action === "switchExtModel") { if (!ar.ok && prevExtModel && snap.config?.externalProviders) { const ep = snap.config.externalProviders.find((x) => x.id === prevExtModel.id); if (ep) { ep.modelId = prevExtModel.modelId; if (prevExtModel.effort) ep.effort = prevExtModel.effort; } } prevExtModel = null; }
-      if (snap && Array.isArray(snap.fetchedModels) && snap.fetchedSource !== "tray" && (!lastFetchReqId || !snap.fetchedReqId || snap.fetchedReqId === lastFetchReqId)) { formModels = [...snap.fetchedModels]; lastFetchReqId = ""; const sr = drawerHost?.shadowRoot; if (sr) { const midEl = sr.getElementById("p-mid"); if (midEl && formModels.length && !formModels.includes(midEl.value.trim())) { const oldMid = midEl.value.trim(); midEl.value = formModels[0]; if (oldMid) notify("原默认模型 " + oldMid + " 不在返回列表中，已自动切换为 " + formModels[0]); } syncModelPicker(sr.getElementById("p-m-pick"), formModels, midEl ? midEl.value : "", true); } }
+      if (snap && Array.isArray(snap.fetchedModels) && snap.fetchedSource !== "tray" && (!lastFetchReqId || !snap.fetchedReqId || snap.fetchedReqId === lastFetchReqId)) { formModels = [...snap.fetchedModels]; lastFetchReqId = ""; const sr = drawerHost?.shadowRoot; if (sr) { const midEl = sr.getElementById("p-mid"); if (midEl && formModels.length && !formModels.includes(midEl.value.trim())) { const oldMid = midEl.value.trim(); midEl.value = formModels[0]; if (oldMid) notify(getLoc() === "en-US" ? ("Default " + oldMid + " unavailable; switched to " + formModels[0]) : ("原默认模型 " + oldMid + " 不在返回列表中，已自动切换为 " + formModels[0])); } syncModelPicker(sr.getElementById("p-m-pick"), formModels, midEl ? midEl.value : "", true, getLoc()); } }
       lastState = snap; lastDrawerSig = ""; renderButton(); renderDrawer();
       },
       notify, dispose,

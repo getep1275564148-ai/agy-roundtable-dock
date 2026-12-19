@@ -22,6 +22,7 @@ import {
   normalizeSeatList,
   resolveClaudeModel,
 } from "./council-helpers.mjs";
+import { VALID_UI_LOCALES } from "./ui-i18n.mjs";
 
 const RULES_START_MARK = "<!-- AGY_COUNCIL_STATE_START -->";
 const RULES_END_MARK = "<!-- AGY_COUNCIL_STATE_END -->";
@@ -91,6 +92,7 @@ export function createStatePersistence({ resolvedDataDir, resolvedPluginRoot }) 
       externalProviders: extProviders,
       bypassArmorForAdvisor: cfg.bypassArmorForAdvisor !== false,
       blockerCrossCheck: cfg.blockerCrossCheck === true,
+      uiLocale: VALID_UI_LOCALES.has(cfg.uiLocale) ? cfg.uiLocale : DEFAULT_CONFIG.uiLocale,
     };
     if (parsed.sessions && typeof parsed.sessions === "object") {
       const nextSessions = {};

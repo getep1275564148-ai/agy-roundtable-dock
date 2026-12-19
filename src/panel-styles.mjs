@@ -106,20 +106,23 @@ export const PANEL_BODY = `
   <div class="card">
     <div class="row">
       <div class="title-wrap">
-        <h1 class="title">圆桌顾问</h1>
+        <h1 class="title" id="panel-title">圆桌顾问</h1>
         <span class="badge" id="phase-badge">待命中</span>
       </div>
-      <div class="seg" id="density-seg" role="group" aria-label="面板密度" title="面板展示复杂度">
-        <button type="button" data-density="compact" aria-pressed="false">极简</button>
-        <button type="button" data-density="standard" aria-pressed="false">标准</button>
-        <button type="button" data-density="detailed" aria-pressed="false">完整</button>
+      <div class="row" style="gap:5px;">
+        <div class="seg" id="density-seg" role="group" aria-label="面板密度" title="面板展示复杂度">
+          <button type="button" data-density="compact" aria-pressed="false">极简</button>
+          <button type="button" data-density="standard" aria-pressed="false">标准</button>
+          <button type="button" data-density="detailed" aria-pressed="false">完整</button>
+        </div>
+        <button type="button" class="btn" id="lang-toggle-btn" style="padding:3px 7px;font-size:11px;" title="切换界面语言 / Switch to English" aria-label="切换为英文界面">EN</button>
       </div>
     </div>
     <div class="hint" id="topic-line">当前议题：尚未发起空白会诊</div>
   </div>
 
   <div class="card">
-    <div class="label">介入档位（全局生效 · 0 token 秒切）</div>
+    <div class="label" id="mode-label">介入档位（全局生效 · 0 token 秒切）</div>
     <div class="seg full" id="mode-seg" role="group" aria-label="介入档位">
       <button type="button" data-mode="off" aria-pressed="false">关闭</button>
       <button type="button" data-mode="guided" aria-pressed="false">询问</button>
@@ -132,7 +135,7 @@ export const PANEL_BODY = `
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <span class="label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
+      <span class="label" id="seats-label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
       <button type="button" class="btn" id="toggle-provider-btn" aria-expanded="false" aria-controls="provider-fold">+ API 模型</button>
     </div>
     <div class="chips" id="seats-chips"></div>
@@ -187,14 +190,14 @@ export const PANEL_BODY = `
   </div>
   <div class="card" id="metrics-card">
     <div class="row" style="margin-bottom:6px;">
-      <span class="label" style="margin:0;">消耗计步器（原生 + 外部 API）</span>
-      <div class="row" style="gap:5px;"><span class="hint" style="margin:0;">简报锁</span><div class="seg" id="brief-limit-seg" role="group" aria-label="简报字数上限"><button type="button" data-limit="1800" aria-pressed="false">1800</button><button type="button" data-limit="3000" aria-pressed="false">3000</button></div></div>
+      <span class="label" id="metrics-label" style="margin:0;">消耗计步器（原生 + 外部 API）</span>
+      <div class="row" style="gap:5px;"><span class="hint" id="brief-lock-label" style="margin:0;">简报锁</span><div class="seg" id="brief-limit-seg" role="group" aria-label="简报字数上限"><button type="button" data-limit="1800" aria-pressed="false">1800</button><button type="button" data-limit="3000" aria-pressed="false">3000</button></div></div>
     </div>
     <div class="metrics" id="metrics-grid">
-      <div class="metric"><div class="metric-val" id="m-rounds">0</div><div class="metric-k">交互轮次</div></div>
-      <div class="metric"><div class="metric-val" id="m-claude">0/0</div><div class="metric-k">原生/API</div></div>
-      <div class="metric"><div class="metric-val" id="m-chars">0</div><div class="metric-k">累计字数</div></div>
-      <div class="metric"><div class="metric-val" id="m-tokens">~0</div><div class="metric-k">估算 tok</div></div>
+      <div class="metric"><div class="metric-val" id="m-rounds">0</div><div class="metric-k" id="mk-rounds">交互轮次</div></div>
+      <div class="metric"><div class="metric-val" id="m-claude">0/0</div><div class="metric-k" id="mk-claude">原生/API</div></div>
+      <div class="metric"><div class="metric-val" id="m-chars">0</div><div class="metric-k" id="mk-chars">累计字数</div></div>
+      <div class="metric"><div class="metric-val" id="m-tokens">~0</div><div class="metric-k" id="mk-tokens">估算 tok</div></div>
     </div>
     <div class="row" style="margin-top:10px;">
       <button type="button" class="btn primary grow" id="btn-evaluate">发起圆桌评估</button>
@@ -217,7 +220,7 @@ export const PANEL_BODY = `
 
   <div class="card hidden" id="conclusion-card">
     <div class="row" style="margin-bottom:6px;">
-      <h2 class="section-title" style="margin:0;">最新会诊结论</h2>
+      <h2 class="section-title" id="concl-title" style="margin:0;">最新会诊结论</h2>
       <div class="row" style="gap:6px;">
         <button type="button" class="btn" id="btn-copy">复制纪要</button>
         <button type="button" class="btn primary" id="btn-execute">按共识执行</button>
@@ -225,22 +228,22 @@ export const PANEL_BODY = `
     </div>
     <p class="summary-text" id="conclusion-summary">暂无结论</p>
     <div id="blindspots-wrap" class="hidden" style="margin-top:8px;">
-      <div class="section-title">顾问指出的盲区与反例</div>
+      <div class="section-title" id="blindspots-title">顾问指出的盲区与反例</div>
       <ul class="clean" id="blindspots-list"></ul>
     </div>
     <div id="decisions-wrap" class="hidden" style="margin-top:8px;">
-      <div class="section-title">待你拍板的取舍项</div>
+      <div class="section-title" id="decisions-title">待你拍板的取舍项</div>
       <ul class="clean" id="decisions-list"></ul>
     </div>
   </div>
 
   <div class="card hidden" id="stream-card">
     <div class="row" style="margin-bottom:8px;">
-      <span class="hint" style="margin:0;">外部提示词隔离：<b id="bypass-label">已开启(默认)</b></span>
+      <span class="hint" style="margin:0;"><span id="bypass-prefix">外部提示词隔离：</span><b id="bypass-label">已开启(默认)</b></span>
       <button type="button" class="btn" id="btn-bypass">切换保护</button>
     </div>
     <div class="row" style="margin-bottom:8px;">
-      <h2 class="section-title" style="margin:0;">多模型圆桌会诊流</h2>
+      <h2 class="section-title" id="stream-title" style="margin:0;">多模型圆桌会诊流</h2>
       <select id="session-select" class="hidden" aria-label="切换会诊会话" style="max-width:170px; padding:3px 6px; font-size:11.5px;"></select>
     </div>
     <div class="stream" id="stream-list"></div>
@@ -289,14 +292,14 @@ export const PANEL_HELPER_JS = `
     }
     return sid.replace(/^native:/, "");
   }
-  function syncDatalist(sel, models, currentVal, strictList = false) {
+  function syncDatalist(sel, models, currentVal, strictList = false, loc = "zh-CN") {
     if (!sel) return;
     const base = Array.isArray(models) ? models : [];
     const rawList = strictList && base.length > 0 ? base : [...(currentVal ? [currentVal] : []), ...base];
     const list = [...new Set(rawList.map((m) => String(m || "").trim()).filter(Boolean))];
     sel.innerHTML = "";
     if (!list.length) {
-      const opt = document.createElement("option"); opt.value = ""; opt.textContent = "（点「拉取」或输入 Key 自动拉取）"; sel.appendChild(opt); return;
+      const opt = document.createElement("option"); opt.value = ""; opt.textContent = uiT(loc, "provPickEmpty"); sel.appendChild(opt); return;
     }
     for (const m of list) { const opt = document.createElement("option"); opt.value = m; opt.textContent = m; sel.appendChild(opt); }
     if (currentVal && list.includes(currentVal)) sel.value = currentVal;
@@ -310,18 +313,18 @@ export const PANEL_HELPER_JS = `
     const pre = Array.isArray(match?.models) ? match.models : [];
     return [...new Set([prov?.modelId, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
   }
-  function renderInterjectChips(box, items, onClear) {
+  function renderInterjectChips(box, items, onClear, loc = "zh-CN") {
     box.innerHTML = "";
     const arr = Array.isArray(items) ? items.filter(Boolean) : [];
     box.classList.toggle("hidden", arr.length === 0);
     if (!arr.length) return;
-    for (const item of arr) { const sp = document.createElement("span"); sp.className = "badge"; sp.textContent = "待带入：" + item; box.appendChild(sp); }
-    const clr = document.createElement("button"); clr.type = "button"; clr.className = "btn"; clr.style.padding = "2px 6px"; clr.textContent = "清空"; clr.onclick = onClear; box.appendChild(clr);
+    for (const item of arr) { const sp = document.createElement("span"); sp.className = "badge"; sp.textContent = uiT(loc, "interjectPendingPrefix") + item; box.appendChild(sp); }
+    const clr = document.createElement("button"); clr.type = "button"; clr.className = "btn"; clr.style.padding = "2px 6px"; clr.textContent = uiT(loc, "interjectClearBtn"); clr.onclick = onClear; box.appendChild(clr);
   }
-  function syncPresetSelect(sel, presets) {
+  function syncPresetSelect(sel, presets, loc = "zh-CN") {
     if (!sel) return;
     const list = Array.isArray(presets) ? presets : [];
-    const sig = JSON.stringify(list.map((p) => [p.id, p.label, p.source]));
+    const sig = loc + ":" + JSON.stringify(list.map((p) => [p.id, p.label, p.source]));
     if (sel.dataset.sig === sig) return;
     sel.dataset.sig = sig;
     const cur = sel.value || "deepseek";
@@ -329,7 +332,7 @@ export const PANEL_HELPER_JS = `
     for (const p of list) {
       const opt = document.createElement("option");
       opt.value = p.id;
-      opt.textContent = p.label + (p.source === "plugin" ? " (插件)" : "");
+      opt.textContent = p.label + (p.source === "plugin" ? uiT(loc, "pluginSuffix") : "");
       sel.appendChild(opt);
     }
     if (list.some((p) => p.id === cur)) sel.value = cur;

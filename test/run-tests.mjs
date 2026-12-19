@@ -31,6 +31,9 @@ import {
 import { formatProbeSummary, probeExternalProvider } from "../src/provider-probe.mjs";
 import { REASONING_MODEL_RE, callExternalAdvisor, isReasoningModel } from "../src/external-client.mjs";
 import { BUILTIN_PROVIDER_PRESETS } from "../src/provider-presets.mjs";
+import { buildToolDefinitions } from "../src/mcp-handlers.mjs";
+import { renderPanelHtml } from "../src/panel-html.mjs";
+import { DEFAULT_UI_LOCALE, UI_DICT, UI_I18N_RUNTIME_JS, VALID_UI_LOCALES, t } from "../src/ui-i18n.mjs";
 import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
 import {
   extractConvIdFromUrl,
@@ -1279,6 +1282,51 @@ async function runE3BlockerCrossCheckTests(tempRoot) {
   } finally {
     tempSrv.close();
   }
+
+  // 12. E1 i18n dictionary parity, store persistence, invalid rejection & E2 compat
+  const zhKeys = Object.keys(UI_DICT["zh-CN"]).sort();
+  const enKeys = Object.keys(UI_DICT["en-US"]).sort();
+  assert.deepEqual(zhKeys, enKeys, "zh-CN and en-US dictionary keys must match 1:1");
+  assert.ok(zhKeys.length >= 90, "UI dictionary should cover dock & panel strings");
+  assert.equal(DEFAULT_UI_LOCALE, "zh-CN");
+  assert.ok(VALID_UI_LOCALES.has("zh-CN") && VALID_UI_LOCALES.has("en-US"));
+  assert.equal(t("en-US", "provProbeBtn"), "Probe");
+  assert.equal(t("zh-CN", "provProbeBtn"), "探针");
+  assert.equal(t("invalid", "provProbeBtn"), "探针");
+  assert.ok(UI_I18N_RUNTIME_JS.includes("const uiT ="), "runtime helper must be serializable");
+
+  const tmpLocaleDir = await fs.mkdtemp(path.join(os.tmpdir(), "agy-council-i18n-"));
+  try {
+    const store1 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store1.getSnapshot().config.uiLocale, "zh-CN");
+    const badRes = await store1.setConfig({ uiLocale: "fr-FR" });
+    assert.equal(badRes.ok, false, "invalid uiLocale must be rejected");
+    assert.equal(store1.getSnapshot().config.uiLocale, "zh-CN");
+    const okRes = await store1.setConfig({ uiLocale: "en-US" });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.snapshot.config.uiLocale, "en-US");
+    const store2 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store2.getSnapshot().config.uiLocale, "en-US");
+
+    const stPath = path.join(tmpLocaleDir, "state.json");
+    const raw = JSON.parse(await fs.readFile(stPath, "utf8"));
+    delete raw.config.uiLocale;
+    await fs.writeFile(stPath, JSON.stringify(raw), "utf8");
+    const store3 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store3.getSnapshot().config.uiLocale, "zh-CN");
+  } finally {
+    await fs.rm(tmpLocaleDir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  const { code: ovCodeI18n } = buildOverlayRuntimeCode({ ownerId: 1 });
+  assert.ok(ovCodeI18n.includes('id="d-lang"') && ovCodeI18n.includes("applyDockLocale"));
+  assert.ok(ovCodeI18n.includes('role="dialog" aria-modal="false" aria-label="圆桌顾问控制面板"'));
+  const pnHtmlI18n = renderPanelHtml();
+  assert.ok(pnHtmlI18n.includes('id="lang-toggle-btn"') && pnHtmlI18n.includes("applyPanelLocale"));
+
+  const defs = buildToolDefinitions();
+  assert.deepEqual(defs.find((d) => d.name === "council_panel").inputSchema.properties.uiLocale.enum, ["zh-CN", "en-US"]);
+  assert.deepEqual(defs.find((d) => d.name === "app_set_config").inputSchema.properties.uiLocale.enum, ["zh-CN", "en-US"]);
 }
 
 async function main() {
