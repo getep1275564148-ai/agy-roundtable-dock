@@ -79,8 +79,13 @@ async function runStaticHygieneChecks() {
 
   const noBomFiles = [
     "plugin.json",
+    "package.json",
     "mcp_config.json",
     "README.md",
+    "README_EN.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
     "rules/AGENTS.md",
     "skills/council/SKILL.md",
     "install.sh",
@@ -89,6 +94,11 @@ async function runStaticHygieneChecks() {
     const buf = await fs.readFile(path.join(REPO_ROOT, rel));
     assert.equal(hasUtf8Bom(buf), false, `No BOM allowed on ${rel}`);
   }
+
+  // Ensure dist/mcp-server.mjs remains a thin entrypoint (no src/dist drift)
+  const distEntry = await fs.readFile(path.join(REPO_ROOT, "dist", "mcp-server.mjs"), "utf8");
+  assert.ok(distEntry.includes("../src/mcp-server.mjs"), "dist/mcp-server.mjs must import ../src/mcp-server.mjs");
+  assert.ok(distEntry.split(/\r?\n/).length <= 30, "dist/mcp-server.mjs must remain a thin wrapper");
 
   const shBuf = await fs.readFile(path.join(REPO_ROOT, "install.sh"));
   assert.equal(shBuf.includes(13), false, "install.sh must use LF only (no CR)");
@@ -295,6 +305,7 @@ async function runStoreUnitTests(tempRoot) {
 async function runExternalAndBypassTests(tempRoot) {
   const dataDir = path.join(tempRoot, "ext-data");
   const dispatcher = createCouncilDispatcher({ dataDir });
+  const capturedChatBodies = [];
   const mockServer = http.createServer((req, res) => {
     let raw = "";
     req.on("data", (c) => (raw += c));
@@ -309,6 +320,9 @@ async function runExternalAndBypassTests(tempRoot) {
         res.end(JSON.stringify({ content: [{ type: "text", text: "Anthropic mock ok [CONSENSUS]" }], usage: { input_tokens: 12, output_tokens: 8 } }));
         return;
       }
+      try {
+        if (raw) capturedChatBodies.push(JSON.parse(raw));
+      } catch {}
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ choices: [{ message: { content: "OpenAI mock ok [CONSENSUS]" } }], usage: { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 } }));
     });
@@ -373,6 +387,25 @@ async function runExternalAndBypassTests(tempRoot) {
     });
     assert.equal(impRes.result.isError, undefined);
     assert.ok(impRes.result.structuredContent.config.providerPresets.some((p) => p.id === "my-relay" && p.source === "plugin"));
+
+    // Regression: reasoning model uses max_tokens=8192 & omits temperature; standard uses 2048 & 0.4
+    capturedChatBodies.length = 0;
+    await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 16, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-reason", label: "DS-Flash-Mock", protocol: "openai", baseUrl: base, modelId: "deepseek-flash", apiKey: "sk-reason-123" } },
+    });
+    await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 17, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-std", label: "Std-Mock", protocol: "openai", baseUrl: base, modelId: "gpt-4o-mini", apiKey: "sk-std-456" } },
+    });
+    await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 18, method: "tools/call",
+      params: { name: "council_panel", arguments: { op: "call_external", sessionId: "ext-reg", seatIds: ["ext:p-reason", "ext:p-std"], prompt: "回归检查" } },
+    });
+    const reasonBody = capturedChatBodies.find((b) => b.model === "deepseek-flash");
+    const stdBody = capturedChatBodies.find((b) => b.model === "gpt-4o-mini");
+    assert.ok(reasonBody && reasonBody.max_tokens === 8192 && reasonBody.temperature === undefined, "Reasoning model must send max_tokens=8192 and omit temperature");
+    assert.ok(stdBody && stdBody.max_tokens === 2048 && stdBody.temperature === 0.4, "Standard model must send max_tokens=2048 and temperature=0.4");
   } finally {
     mockServer.close();
   }

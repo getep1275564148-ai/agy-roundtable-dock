@@ -4,7 +4,7 @@
 
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
-[![Version: v0.3.0](https://img.shields.io/badge/version-v0.3.0-60a5fa.svg)](plugin.json)
+[![Version: v0.3.1](https://img.shields.io/badge/version-v0.3.1-60a5fa.svg)](CHANGELOG.md)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
@@ -46,16 +46,51 @@
 - **Anti-Spoofing Native Check**: Matches only real available Claude models on the account and fails loudly instead of silently substituting another model.
 
 ### 5. Local Security & Dual-Process Consistency
-- **Isolated Credential Store**: API keys live exclusively in `<dataDir>/secrets.json` (`0600`), never inside `state.json`, UI snapshots, or prompts (masked hints only).
+- **Isolated Credential Store**: API keys live exclusively in `<dataDir>/secrets.json`, never inside `state.json`, UI snapshots, or prompts (masked hints only). File mode `0600` is applied on macOS/Linux; on **Windows**, `fs.chmod` is near no-op and protection relies on the user profile directory ACL (see [SECURITY.md](SECURITY.md) for the full threat model).
 - **Hardened HTTP Client**: Uses `x-goog-api-key` headers for Gemini model discovery, enforces a `2 MB` streaming body cap, and truncates + redacts `Bearer` / `sk-` / `AIza` / `?key=` tokens from error messages.
 - **Cross-Process Lock & CAS**: Coordinates the MCP server and Dock sidecar over shared `state.json` using an atomic `mkdir` lock directory, lock-inside reload, monotonic `rev` CAS replay, Windows `EPERM/EBUSY` backoff retries, and `.bak` recovery.
 - **Renderer Safety**: Loopback-only CDP targeting (`127.0.0.1 / localhost / ::1`), HTML escaping on dynamic strings, and `event.source` verification for MCP App messages.
+- **Single-Source-of-Truth Layout**: `dist/mcp-server.mjs` is a 14-line thin launcher re-exporting `../src/mcp-server.mjs` (no build drift); `install.ps1` and `install.sh` only locate Node / Antigravity and delegate all work to `scripts/install.mjs`.
+
+---
+
+## Protocol Example (Redacted Excerpt)
+
+A concise `blind_first` brief (omitting the coordinator's preset preference) and an external reasoning advisor reply:
+
+```text
+[目标] Design a minimal concurrent-write guard for shared state.json
+[硬约束] Zero dependencies; Windows / macOS / Linux; <600 lines per source file
+[实测事实] MCP server and Dock sidecar concurrently run setConfig / appendRound
+[待解问题] How should stale lock takeover avoid removing a live lock? Do we need monotonic rev?
+```
+
+```text
+### [DeepSeek (deepseek-flash)]
+1. [Blocker] Do not break locks on TTL > 10s alone; verify owner PID liveness (ESRCH) before rename-away.
+2. [Concern] Windows rename can throw EPERM/EBUSY; add backoff retries and .bak fallback.
+3. [Suggestion] Re-read under lock + monotonic rev CAS (up to 3 replays) to prevent lost updates.
+[CONSENSUS]
+```
+
+> Note: Public UI screenshots are not included yet to avoid leaking personal workspace details; sanitized screenshots/GIFs are planned next.
+
+---
+
+## Compatibility & Current Limitations
+
+| Area | Status |
+| :--- | :--- |
+| **Node.js Version** | Core MCP & tests require `>= 18`. The floating Dock CDP sidecar uses native `globalThis.WebSocket` (`Node >= 22`, automatically satisfied by Antigravity's bundled `v24` runtime). |
+| **DOM Injection Fallback** | The sidecar retries every `1.5s` and logs diagnostics to `<dataDir>/dock-diag.log`. If a host UI update breaks the composer pill selector, the native SEP-1865 side-pane & sidebar entries remain fully usable. |
+| **UI Language (i18n)** | Docs are bilingual; plugin UI labels and default prompt templates are currently **Simplified Chinese**. English UI localization is planned. |
+| **Accessibility (a11y)** | Dragging, position persistence, and close actions are supported; full keyboard focus trapping and ARIA coverage are planned. |
 
 ---
 
 ## Quick Install
 
-Zero external packages required. Uses system `node` (`>= 18`) when available, or automatically falls back to Antigravity's built-in runtime (`ELECTRON_RUN_AS_NODE=1`).
+Zero external packages required. Core MCP runs on Node `>= 18` (Dock sidecar uses built-in `globalThis.WebSocket`, requiring Node `>= 22`). When system Node is missing, installers fall back to Antigravity's bundled runtime (`ELECTRON_RUN_AS_NODE=1`).
 
 **Windows (PowerShell):**
 ```powershell
@@ -101,8 +136,12 @@ agy-roundtable-dock/
 
 Run the test suite:
 ```sh
+npm test
+# or
 node test/run-tests.mjs
 ```
+
+Docs: [Security & Threat Model (SECURITY.md)](SECURITY.md) · [Changelog (CHANGELOG.md)](CHANGELOG.md) · [Contributing (CONTRIBUTING.md)](CONTRIBUTING.md)
 
 ---
 

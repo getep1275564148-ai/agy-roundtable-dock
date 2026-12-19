@@ -1,0 +1,29 @@
+name: Bug report
+description: 报告功能异常、UI 注入失效或兼容性问题
+labels: [bug]
+body:
+  - type: input
+    id: env
+    attributes:
+      label: 环境信息
+      placeholder: Windows 11 / Antigravity 2.x / Node v22.x / v0.3.1
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤
+      placeholder: 1. ...\n2. ...\n3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为与实际行为
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 脱敏日志（请务必移除 API Key 与本机路径）
+      render: text

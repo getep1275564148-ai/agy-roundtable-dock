@@ -1,0 +1,36 @@
+{
+  "name": "agy-roundtable-dock",
+  "version": "0.3.1",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency multi-model roundtable advisor plugin for Google Antigravity 2.0 with floating composer dock and SEP-1865 side-pane UI.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "scripts": {
+    "test": "node test/run-tests.mjs",
+    "plugin:install": "node scripts/install.mjs install",
+    "plugin:doctor": "node scripts/install.mjs doctor",
+    "plugin:status": "node scripts/install.mjs status",
+    "plugin:uninstall": "node scripts/install.mjs uninstall"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getep1275564148-ai/agy-roundtable-dock.git"
+  },
+  "homepage": "https://github.com/getep1275564148-ai/agy-roundtable-dock#readme",
+  "bugs": {
+    "url": "https://github.com/getep1275564148-ai/agy-roundtable-dock/issues"
+  },
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "llm-council",
+    "mcp",
+    "mcp-app",
+    "multi-agent",
+    "roundtable",
+    "zero-dependency"
+  ]
+}

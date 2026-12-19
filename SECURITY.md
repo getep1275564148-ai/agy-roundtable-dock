@@ -1,0 +1,47 @@
+# Security Policy / 安全策略与威胁模型
+
+## 报告漏洞 / Reporting a Vulnerability
+
+请勿在公开 Issue 中粘贴 API Key、令牌、`secrets.json` 或包含本机隐私路径的日志。
+
+如发现安全漏洞（例如密钥泄漏、CDP 越权、XSS 或 JSON 导入校验绕过），请通过 GitHub **Security Advisories** 私密提交，或在脱敏复现信息后联系维护者。
+
+Please do **not** post API keys, tokens, `secrets.json`, or unredacted local paths in public issues. Use GitHub **Security Advisories** for private vulnerability reports.
+
+---
+
+## 威胁模型（Threat Model）
+
+### 本插件保护的边界（In Scope）
+
+1. **API Key 与会话状态隔离**
+   - 外部 API Key 仅存储在 `<dataDir>/secrets.json`，绝不写入 `state.json`、UI 快照、MCP 返回值或模型上下文（前端仅显示脱敏掩码）。
+   - **跨平台权限说明（重要）**：在 macOS / Linux 上会设置文件权限 `0600`；在 **Windows** 上 Node 的 `fs.chmod` 近似 no-op，实际文件保护依赖当前操作系统用户目录 ACL（`%USERPROFILE%\.gemini\antigravity\plugin_data\agy-council\`）。
+2. **HTTP 请求与响应防护**
+   - Gemini 模型拉取使用 `x-goog-api-key` 请求头而非 URL query 参数，降低密钥落入代理/访问日志的风险。
+   - 外部响应体流式读取上限为 **2 MB**，防止异常超大响应导致内存耗尽。
+   - 错误信息在返回前先截断长度，再通过正则脱敏 `Bearer`、`sk-`、`AIza`、`?key=` 及当前调用密钥明文。
+   - `Base URL` 仅允许 `http://` 或 `https://`。
+3. **本地回环 CDP 注入边界**
+   - 悬浮 Dock sidecar（`sidecars/dock/cdp-client.mjs`）仅读取本机 `DevToolsActivePort`，并强制校验 `ws:` 协议、端口匹配、回环主机名（`127.0.0.1` / `localhost` / `::1`）、路径 `/devtools/page/<targetId>` 且不含 URL 凭据。
+   - 注入界面隔离在 Shadow DOM 内；动态内容统一经 HTML 转义；SEP-1865 MCP App `postMessage` 校验 `event.source === window.parent`。
+4. **供应商 JSON 插件导入**
+   - 仅接受纯数据 JSON（对象、数组或 `{ providers: [...] }`），经过字段清洗与 `http(s)` URL 校验，最多保留 60 条，**不执行任何插件代码**。
+5. **双进程文件锁与损坏兜底**
+   - `state.json` 采用原子 `mkdir` 锁目录 + 锁内重读 + 单调 `rev` CAS 乐观重放 + `.bak` 兜底，避免 MCP 与 Dock sidecar 并发覆盖。
+6. **零第三方依赖**
+   - 无传递 npm 依赖，降低供应链投毒风险，全部源码可逐文件审计。
+
+### 明确不在保护范围内（Out of Scope）
+
+- **同用户本地恶意进程**：如果攻击者已获得当前操作系统用户权限，可直接读取用户目录下的所有明文文件（含 `secrets.json` 与宿主配置）。
+- **用户主动配置的第三方中转端点**：向自定义 `http://` 或不可信 `https://` API 端点发送的请求正文与密钥，其安全性由对应端点负责；非本机地址建议使用 `https://`。
+- **宿主本身 DOM / 协议升级或受损**：若 Antigravity 宿主被篡改或存在自身漏洞，插件无法提供额外隔离。
+- **未脱敏的外部对话内容**：虽然默认启用了简报长度锁与零工具纯思考约束，但发往外部 API 席位的简报内容仍会离开本机，请勿在简报中粘贴真实密钥或敏感凭据。
+
+---
+
+## 本地安全自检 / Quick Audit Checklist
+
+- 执行 `npm test`：验证 `secrets.json` / `state.json` 隔离、CDP 回环过滤、错误脱敏与静态编码门禁。
+- 提交任何 PR 前确认未跟踪 `state.json*`、`secrets.json*`、`provider-plugins.json`、`*.log`、`*.bak`。

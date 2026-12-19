@@ -4,14 +4,14 @@
 
 **简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
 
-[![Version: v0.3.0](https://img.shields.io/badge/version-v0.3.0-60a5fa.svg)](plugin.json)
-[![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构)
+[![Version: v0.3.1](https://img.shields.io/badge/version-v0.3.1-60a5fa.svg)](CHANGELOG.md)
+[![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构与测试)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#一键安装)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
 
 > 在主会话不切换模型、不反复搬运上下文的前提下，按需唤起**完全空白、零工具权限**的原生 Claude 顾问与外部 API 多模型（如 DeepSeek、Kimi、OpenRouter、Ollama 等）并发盲审与收敛互辩，最终直接输出共识方案与盲区清单。
 
-*说明：GitHub 仓库名为 **`agy-roundtable-dock`**，插件内部 ID 保持为 `agy-council`（兼容既有 `plugin_data/agy-council/` 数据目录与规则镜像）。*
+*命名与兼容性说明：GitHub 仓库名为 **`agy-roundtable-dock`**，插件内部 ID 保持为 `agy-council`，用于兼容既有 `plugin_data/agy-council/` 数据目录、规则镜像与 MCP 服务注册名，避免破坏性迁移。*
 
 ---
 
@@ -46,10 +46,11 @@
 - 严格校对真实可用原生 Claude 模型列表，遇不可用或额度耗尽立即停手报错，绝不拿其他模型冒充。
 
 ### 5. 本地安全与双进程一致性
-- **密钥隔离存储**：所有 API Key 仅保存在本机 `<dataDir>/secrets.json`（权限 `0600`），永不写入 `state.json`、永不下发到 UI 或模型上下文（仅展示脱敏掩码）。
+- **密钥隔离存储**：所有 API Key 仅保存在本机 `<dataDir>/secrets.json`，永不写入 `state.json`、永不下发到 UI 或模型上下文（仅展示脱敏掩码）。在 macOS / Linux 上设置 `0600` 文件权限；在 **Windows** 上依赖当前用户目录 ACL 隔离（`fs.chmod` 在 Win32 上近似 no-op，完整威胁模型见 [SECURITY.md](SECURITY.md)）。
 - **报错与响应防护**：Gemini 拉取模型改用 `x-goog-api-key` 请求头；响应体 `2 MB` 上限流式读取；错误回显先截断再正则脱敏 `Bearer` / `sk-` / `AIza` / `?key=`。
 - **双进程并发写安全**：MCP 服务端与 Dock sidecar 进程共享 `state.json`，采用 `mkdir` 原子锁目录 + 锁内重读 + 单调 `rev` CAS 乐观重放 + Windows `EPERM/EBUSY` 退避重试 + `.bak` 损坏兜底。
 - **渲染安全**：CDP 仅连接回环地址（`127.0.0.1 / localhost / ::1`），动态内容统一 HTML 转义，MCP App 消息校验 `event.source`。
+- **单点真相架构**：`dist/mcp-server.mjs` 仅是 14 行薄入口（直接导入 `../src/mcp-server.mjs`，无构建漂移）；`install.ps1` 与 `install.sh` 仅负责定位 Node / Antigravity 运行时并透传参数给 `scripts/install.mjs`。
 
 ---
 
@@ -72,9 +73,43 @@ flowchart LR
 
 ---
 
+## 协议效果示例（脱敏摘录）
+
+一轮典型的 `blind_first` 四栏简报与外部推理顾问回应（不含主模型预设思路）：
+
+```text
+[目标] 为共享 state.json 的双进程插件设计最小并发写安全方案
+[硬约束] 零第三方依赖；兼容 Windows / macOS / Linux；单文件 < 600 行
+[实测事实] MCP 服务与 Dock sidecar 会并发调用 setConfig / appendRound
+[待解问题] 锁超时接管如何避免误删存活进程锁？是否需要单调 rev？
+```
+
+```text
+### [DeepSeek (deepseek-flash)]
+1. [Blocker] 不能仅凭 TTL > 10s 强删锁目录，应结合 owner.json PID 存活探测（ESRCH）后再 rename 移走。
+2. [Concern] Windows 重命名偶发 EPERM/EBUSY，需要退避重试与 .bak 读取兜底。
+3. [Suggestion] 锁内重读 + 单调 rev CAS 最多重放 3 次，避免旧快照覆盖新字段。
+[CONSENSUS]
+```
+
+> 说明：本仓库目前暂未附带公开截图（避免暴露个人工作区信息），后续会在脱敏演示环境中补齐实机截图/GIF。
+
+---
+
+## 兼容性与当前边界
+
+| 维度 | 当前状态 |
+| :--- | :--- |
+| **Node.js 版本** | 核心 MCP 服务与测试套件要求 `>= 18`；悬浮 Dock CDP sidecar 依赖内置 `globalThis.WebSocket`（需 **Node `>= 22`**，未安装时自动复用 Antigravity 内核 `v24`，开箱可用）。 |
+| **宿主注入降级** | Dock sidecar 每 `1.5s` 自动探测与重挂，状态记录于 `<dataDir>/dock-diag.log`；若宿主页面 DOM 改版导致底栏胶囊暂未挂载，左侧导航栏与右侧辅助栏 SEP-1865 面板仍可独立完整使用。 |
+| **界面语言（i18n）** | 当前文档为中英双语，插件 UI 与默认提示词模板目前为**简体中文**；英文 UI 本地化仍在规划中。 |
+| **可访问性（a11y）** | 悬浮抽屉支持拖拽、位置记忆与关闭按钮；完整的键盘焦点陷阱与 ARIA 标签体系将在后续版本补齐。 |
+
+---
+
 ## 一键安装
 
-零第三方依赖。优先使用系统 `node`（`>= 18`），未安装 Node 时自动复用本机 Antigravity 内核（`ELECTRON_RUN_AS_NODE=1`）。
+零第三方依赖。核心 MCP 优先使用系统 `node`（`>= 18`），悬浮 Dock sidecar 使用 `globalThis.WebSocket`（需 `>= 22`）；未安装满足版本的 Node 时，安装脚本自动复用本机 Antigravity 内核（`ELECTRON_RUN_AS_NODE=1`）。
 
 **Windows (PowerShell)：**
 ```powershell
@@ -134,10 +169,14 @@ agy-roundtable-dock/
 └── test/run-tests.mjs         # 零依赖端到端单元与集成回归测试
 ```
 
-运行本地全量测试（包含编码/行数 `<600` 门禁、状态机、锁与脱敏、Mock HTTP 外部并发、VM 浮窗交互及 MCP 双协议测试）：
+运行本地全量测试（包含编码/行数 `<600` 门禁、`dist` 薄入口防漂移校验、状态机、锁与脱敏、推理模型 `max_tokens` 回归、Mock HTTP 外部并发、VM 浮窗交互及 MCP 双协议测试）：
 ```sh
+npm test
+# 或
 node test/run-tests.mjs
 ```
+
+更多文档：[安全策略与威胁模型 (SECURITY.md)](SECURITY.md) · [变更日志 (CHANGELOG.md)](CHANGELOG.md) · [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md)
 
 ---
 
