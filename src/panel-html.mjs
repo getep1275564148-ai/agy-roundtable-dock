@@ -15,10 +15,13 @@ const PANEL_SCRIPT = `
   let pollTimer = null;
   let toastTimer = null;
   let activeFamily = "";
+  let activeExtId = "";
   let providerOpen = false;
   let importOpen = false;
   let editingProviderId = "";
   let formModels = [];
+  let autoFetchTimer = null;
+  let lastAutoFetchSig = "";
   const famEffortMem = {};
 
   const $ = (id) => document.getElementById(id);
@@ -141,15 +144,17 @@ const PANEL_SCRIPT = `
     const seats = Array.isArray(config.selectedSeats) ? config.selectedSeats : [];
     const extProviders = Array.isArray(config.externalProviders) ? config.externalProviders : [];
     const chips = $("seats-chips");
-    renderSeatChips(chips, groups, seats, extProviders, famEffortMem, activeFamily, providerOpen, editingProviderId, isCompact);
+    renderSeatChips(chips, groups, seats, extProviders, famEffortMem, activeFamily, activeExtId, providerOpen, editingProviderId, isCompact);
 
     $("toggle-provider-btn").classList.toggle("hidden", isCompact);
-    if (isCompact) { providerOpen = false; importOpen = false; }
+    if (isCompact) { providerOpen = false; importOpen = false; activeExtId = ""; }
     syncPresetSelect($("prov-preset"), config.providerPresets || []);
     $("prov-imp-fold").classList.toggle("open", importOpen);
     $("provider-fold").classList.toggle("open", !isCompact && providerOpen);
 
-    renderEffortFold($("effort-fold"), $("effort-bar"), chips, groups.find((g) => g.family === activeFamily), seats);
+    const activeGrp = groups.find((g) => g.family === activeFamily);
+    const activeExt = !activeGrp && activeExtId ? extProviders.find((p) => p.id === activeExtId) : null;
+    renderEffortFold($("effort-fold"), $("effort-bar"), chips, activeGrp, activeExt, activeExt ? resolveExtList(activeExt, config.providerPresets || []) : [], seats);
 
     $("metrics-grid").classList.toggle("hidden", isCompact); $("interject-row").classList.toggle("hidden", isCompact); $("btn-pause").classList.toggle("hidden", isCompact);
     for (const b of $("brief-limit-seg").querySelectorAll("button")) b.classList.toggle("active", Number(b.dataset.limit) === Number(config.briefCharLimit || 1800));
@@ -240,6 +245,7 @@ const PANEL_SCRIPT = `
     const effFam = e.target.closest("button[data-fam-eff]");
     if (effFam) {
       const fam = effFam.dataset.famEff;
+      activeExtId = "";
       activeFamily = activeFamily === fam ? "" : fam;
       if (currentState) renderState(currentState);
       return;
@@ -258,29 +264,44 @@ const PANEL_SCRIPT = `
     const editExt = e.target.closest("button[data-ext-edit]");
     if (editExt) {
       const id = editExt.dataset.extEdit;
-      if (providerOpen && editingProviderId === id) {
-        providerOpen = false;
-        editingProviderId = "";
-      } else {
-        const p = (currentState?.config?.externalProviders || []).find((x) => x.id === id);
-        if (p) {
-          editingProviderId = id;
-          providerOpen = true;
-          $("prov-label").value = p.label || "";
-          $("prov-proto").value = p.protocol || "openai";
-          $("prov-url").value = p.baseUrl || "";
-          $("prov-mid").value = p.modelId || "";
-          formModels = resolveExtList(p, currentState?.config?.providerPresets || []);
-          syncDatalist($("prov-m-pick"), formModels, p.modelId || "");
-          $("prov-eff").value = p.effort || "auto";
-          $("prov-key").value = "";
-          $("prov-del").classList.remove("hidden");
-        }
-      }
+      activeFamily = "";
+      activeExtId = activeExtId === id ? "" : id;
       if (currentState) renderState(currentState);
     }
   });
+  $("effort-bar").addEventListener("change", (e) => {
+    const sel = e.target && e.target.id === "ext-mod-sel" ? e.target : null;
+    if (!sel || !sel.value) return;
+    callServerTool("app_manage_provider", { action: "switch_model", id: sel.dataset.extId, modelId: sel.value }).then(() => showToast("已切换模型：" + sel.value)).catch(() => {});
+  });
   $("effort-bar").addEventListener("click", (e) => {
+    const extEff = e.target.closest("button[data-ext-eff]");
+    if (extEff) {
+      const id = extEff.dataset.extId, eff = extEff.dataset.extEff;
+      callServerTool("app_manage_provider", { action: "switch_model", id, effort: eff }).then(() => showToast("已切换思考强度：" + (eff === "auto" ? "默认" : eff))).catch(() => {});
+      return;
+    }
+    const extFet = e.target.closest("button[data-ext-fetch]");
+    if (extFet) {
+      showToast("正在拉取最新模型...");
+      callServerTool("app_manage_provider", { action: "fetch_models", id: extFet.dataset.extFetch }).then((res) => { if (res && !res.isError) showToast(res.content?.[0]?.text || "已刷新模型列表"); }).catch(() => {});
+      return;
+    }
+    const extCfg = e.target.closest("button[data-ext-cfg]");
+    if (extCfg) {
+      const id = extCfg.dataset.extCfg;
+      const p = (currentState?.config?.externalProviders || []).find((x) => x.id === id);
+      if (p) {
+        activeExtId = ""; editingProviderId = id; providerOpen = true;
+        $("prov-label").value = p.label || ""; $("prov-proto").value = p.protocol || "openai";
+        $("prov-url").value = p.baseUrl || ""; $("prov-mid").value = p.modelId || "";
+        formModels = resolveExtList(p, currentState?.config?.providerPresets || []);
+        syncDatalist($("prov-m-pick"), formModels, p.modelId || "");
+        $("prov-eff").value = p.effort || "auto"; $("prov-key").value = ""; $("prov-del").classList.remove("hidden");
+        if (currentState) renderState(currentState);
+      }
+      return;
+    }
     const seats = currentState?.config?.selectedSeats || [];
     const groups = groupFamilies(currentState?.config?.knownClaudeModels || []);
     const mBtn = e.target.closest("button[data-mod]");
@@ -308,8 +329,33 @@ const PANEL_SCRIPT = `
     syncDatalist($("prov-m-pick"), formModels, $("prov-mid").value);
     $("prov-key").placeholder = p.optionalKey ? "本地/免密服务可留空 API Key" : "输入 API Key（仅存本地 secrets.json）";
   }
+  function triggerPanelFetch(silentIfSame) {
+    const proto = $("prov-proto").value, url = $("prov-url").value.trim(), key = $("prov-key").value.trim();
+    if (!/^https?:\\/\\//i.test(url)) return;
+    const sig = proto + "|" + url + "|" + key;
+    if (silentIfSame && (key.length < 12 || sig === lastAutoFetchSig)) return;
+    lastAutoFetchSig = sig;
+    showToast(silentIfSame ? "检测到 API Key，正在自动拉取可用模型..." : "正在拉取可用模型列表...");
+    callServerTool("app_manage_provider", { action: "fetch_models", id: editingProviderId || undefined, protocol: proto, baseUrl: url, apiKey: key })
+      .then((res) => {
+        const list = res?.structuredContent?.fetchedModels;
+        if (Array.isArray(list) && list.length > 0) {
+          formModels = [...list];
+          const oldMid = $("prov-mid").value.trim();
+          const switched = !list.includes(oldMid);
+          if (switched) $("prov-mid").value = list[0];
+          syncDatalist($("prov-m-pick"), list, $("prov-mid").value, true);
+          showToast(switched && oldMid ? ("已获取 " + list.length + " 个模型；原默认 " + oldMid + " 不可用，已切换为 " + list[0]) : ("已获取 " + list.length + " 个模型，请从下拉列表选择"));
+        }
+      }).catch(() => {});
+  }
   $("prov-m-pick").addEventListener("change", (e) => { if (e.target.value) $("prov-mid").value = e.target.value; });
-  $("prov-preset").addEventListener("change", (e) => applyPanelPreset(e.target.value, true));
+  $("prov-preset").addEventListener("change", (e) => { lastAutoFetchSig = ""; applyPanelPreset(e.target.value, true); if ($("prov-key").value.trim().length >= 12) triggerPanelFetch(true); });
+  $("prov-key").addEventListener("input", () => {
+    if (autoFetchTimer) clearTimeout(autoFetchTimer);
+    if ($("prov-key").value.trim().length < 12) return;
+    autoFetchTimer = setTimeout(() => triggerPanelFetch(true), 700);
+  });
   $("prov-imp-tgl").addEventListener("click", () => { importOpen = !importOpen; if (currentState) renderState(currentState); });
   $("prov-imp-btn").addEventListener("click", () => {
     const txt = $("prov-imp-txt").value.trim();
@@ -317,14 +363,7 @@ const PANEL_SCRIPT = `
     callServerTool("app_manage_provider", { action: "import_plugin", pluginJson: txt })
       .then((res) => { if (res && !res.isError) { importOpen = false; $("prov-imp-txt").value = ""; if (currentState) renderState(currentState); showToast(res.content?.[0]?.text || "已导入插件"); } }).catch(() => {});
   });
-  $("prov-fetch").addEventListener("click", () => {
-    showToast("正在拉取可用模型列表...");
-    callServerTool("app_manage_provider", { action: "fetch_models", id: editingProviderId || undefined, protocol: $("prov-proto").value, baseUrl: $("prov-url").value, apiKey: $("prov-key").value })
-      .then((res) => {
-        const list = res?.structuredContent?.fetchedModels;
-        if (Array.isArray(list) && list.length > 0) { formModels = [...list]; syncDatalist($("prov-m-pick"), list, $("prov-mid").value); showToast("已获取 " + list.length + " 个模型，请从下拉列表选择"); }
-      }).catch(() => {});
-  });
+  $("prov-fetch").addEventListener("click", () => triggerPanelFetch(false));
   $("toggle-provider-btn").addEventListener("click", () => {
     if (providerOpen && !editingProviderId) { providerOpen = false; importOpen = false; }
     else { editingProviderId = ""; providerOpen = true; syncPresetSelect($("prov-preset"), currentState?.config?.providerPresets || []); applyPanelPreset($("prov-preset").value || "deepseek", true); $("prov-key").value = ""; $("prov-del").classList.add("hidden"); }

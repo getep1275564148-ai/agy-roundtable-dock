@@ -197,13 +197,16 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
         else window.localStorage.removeItem(DRAG_KEY);
       } catch {}
     };
-    const syncModelPicker = (sel, models, currentVal) => {
+    const syncModelPicker = (sel, models, currentVal, strictList = false) => {
       if (!sel) return;
-      const list = [...new Set([...(currentVal ? [currentVal] : []), ...(Array.isArray(models) ? models : [])].map((m) => String(m || "").trim()).filter(Boolean))];
+      const base = Array.isArray(models) ? models : [];
+      const rawList = strictList && base.length > 0 ? base : [...(currentVal ? [currentVal] : []), ...base];
+      const list = [...new Set(rawList.map((m) => String(m || "").trim()).filter(Boolean))];
       sel.innerHTML = list.length
         ? list.map((m) => '<option value="' + esc(m) + '">' + esc(m) + "</option>").join("")
-        : '<option value="">（点「拉取」或手动输入模型）</option>';
+        : '<option value="">（点「拉取」或输入 Key 自动拉取）</option>';
       if (currentVal && list.includes(currentVal)) sel.value = currentVal;
+      else if (list.length > 0) sel.value = list[0];
     };
     const shortExtModel = (m) => {
       const s = String(m || "API").trim().split("/").pop();
@@ -218,10 +221,11 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
       }) || null;
     };
     const resolveExtModels = (prov, presets) => {
-      const saved = Array.isArray(prov?.availableModels) ? prov.availableModels : [];
+      const saved = Array.isArray(prov?.availableModels) ? prov.availableModels.map((m) => String(m || "").trim()).filter(Boolean) : [];
+      if (saved.length > 0) return [...new Set([prov?.modelId, ...saved].map((m) => String(m || "").trim()).filter(Boolean))];
       const match = matchPresetByBase(presets, prov?.baseUrl);
       const pre = Array.isArray(match?.models) ? match.models : [];
-      return [...new Set([prov?.modelId, ...saved, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
+      return [...new Set([prov?.modelId, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
     };
     const buildDrawerSig = (dark, cfg, sess, pinned, ui) => {
       const rounds = Array.isArray(sess.rounds) ? sess.rounds : [];
@@ -231,10 +235,12 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
     };
     const renderExtTrayHtml = (prov, presets) => {
       const models = resolveExtModels(prov, presets);
+      const curEff = String(prov.effort || "auto").toLowerCase();
+      const effSeg = '<div class="seg" style="flex-shrink:0;">' + [["auto","默认"],["low","Low"],["medium","Med"],["high","High"]].map(([v,l]) => '<button type="button" data-ext-eff="' + v + '" data-ext-id="' + esc(prov.id) + '" class="' + (curEff === v ? "on" : "") + '">' + l + "</button>").join("") + "</div>";
       const picker = models.length > 6
-        ? '<select class="grow" id="d-ext-sel" data-ext-id="' + esc(prov.id) + '" style="max-width:210px;">' + models.map((m) => '<option value="' + esc(m) + '"' + (m === prov.modelId ? " selected" : "") + ">" + esc(m) + "</option>").join("") + "</select>"
+        ? '<select class="grow" id="d-ext-sel" data-ext-id="' + esc(prov.id) + '" style="max-width:190px;">' + models.map((m) => '<option value="' + esc(m) + '"' + (m === prov.modelId ? " selected" : "") + ">" + esc(m) + "</option>").join("") + "</select>"
         : '<div class="seg" style="flex-wrap:wrap;">' + models.map((m) => '<button type="button" data-ext-mod="' + esc(m) + '" data-ext-id="' + esc(prov.id) + '" class="' + (m === prov.modelId ? "on" : "") + '">' + esc(shortExtModel(m)) + "</button>").join("") + "</div>";
-      return '<div class="eff-bar">' + picker + '<button type="button" class="btn" data-ext-fetch="' + esc(prov.id) + '" title="拉取该供应商最新模型列表">↻</button><button type="button" class="btn" data-ext-cfg="' + esc(prov.id) + '" title="编辑密钥与地址">⚙</button></div>';
+      return '<div class="eff-bar" style="flex-direction:column;align-items:stretch;gap:5px;"><div style="display:flex;align-items:center;gap:5px;">' + picker + '<button type="button" class="btn" data-ext-fetch="' + esc(prov.id) + '" title="拉取该供应商最新模型列表">↻</button><button type="button" class="btn" data-ext-cfg="' + esc(prov.id) + '" title="编辑密钥与地址">⚙</button></div><div style="display:flex;align-items:center;gap:6px;"><span class="hint">思考强度</span>' + effSeg + "</div></div>";
     };
     const alignTrayUnderChip = (seatsEl, effIn) => {
       const bar = effIn && effIn.querySelector && effIn.querySelector(".eff-bar");
@@ -256,7 +262,7 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
     }).join("");
     const renderExtSeatsHtml = (extProviders, seats, activeExtId) => extProviders.map((p) => {
       const isExtOn = seats.includes("ext:" + p.id);
-      return '<div class="s-chip ext ' + (isExtOn ? "on" : "") + '"><button type="button" class="c-main" data-ext-toggle="' + esc(p.id) + '" title="点击开启或关闭参会"><span class="c-check">' + (isExtOn ? "✓" : "○") + "</span><span>" + esc(p.label) + '</span></button><button type="button" class="c-sub ' + (activeExtId === p.id ? "open" : "") + '" data-ext-edit="' + esc(p.id) + '" title="点击切换模型或编辑"><span class="c-sub-txt">' + esc(shortExtModel(p.modelId)) + '</span><span class="caret">▾</span></button></div>';
+      return '<div class="s-chip ext ' + (isExtOn ? "on" : "") + '"><button type="button" class="c-main" data-ext-toggle="' + esc(p.id) + '" title="点击开启或关闭参会"><span class="c-check">' + (isExtOn ? "✓" : "○") + "</span><span>" + esc(p.label) + '</span></button><button type="button" class="c-sub ' + (activeExtId === p.id ? "open" : "") + '" data-ext-edit="' + esc(p.id) + '" title="点击切换模型或思考强度"><span class="c-sub-txt">' + esc(shortExtModel(p.modelId) + (p.effort && p.effort !== "auto" ? " · " + p.effort : "")) + '</span><span class="caret">▾</span></button></div>';
     }).join("");
     const renderStreamCardHtml = (cfg, sess) => {
       const rounds = Array.isArray(sess.rounds) ? sess.rounds : [];

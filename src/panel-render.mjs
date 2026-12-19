@@ -4,7 +4,7 @@
  */
 
 export const PANEL_RENDER_JS = `
-  function renderSeatChips(chips, groups, seats, extProviders, famEffortMem, activeFamily, providerOpen, editingProviderId, isCompact) {
+  function renderSeatChips(chips, groups, seats, extProviders, famEffortMem, activeFamily, activeExtId, providerOpen, editingProviderId, isCompact) {
     chips.innerHTML = "";
     for (const g of groups) {
       const selVar = g.variants.find((v) => seats.includes("native:" + v.model));
@@ -44,30 +44,52 @@ export const PANEL_RENDER_JS = `
       mainBtn.appendChild(chk); mainBtn.appendChild(nm);
 
       const subBtn = document.createElement("button");
-      subBtn.type = "button"; subBtn.className = "c-sub" + (providerOpen && editingProviderId === p.id ? " open" : "");
-      subBtn.dataset.extEdit = p.id; subBtn.title = "点击编辑模型与密钥";
+      subBtn.type = "button"; subBtn.className = "c-sub" + ((activeExtId === p.id || (providerOpen && editingProviderId === p.id)) ? " open" : "");
+      subBtn.dataset.extEdit = p.id; subBtn.title = "点击切换模型或思考强度";
       const tg = document.createElement("span"); tg.textContent = p.effort && p.effort !== "auto" ? p.effort.toUpperCase() : "API";
-      const car = document.createElement("span"); car.className = "caret"; car.textContent = "⚙";
+      const car = document.createElement("span"); car.className = "caret"; car.textContent = "▾";
       subBtn.appendChild(tg); subBtn.appendChild(car);
 
       wrap.appendChild(mainBtn); wrap.appendChild(subBtn); chips.appendChild(wrap);
     }
   }
 
-  function renderEffortFold(effFold, effBar, chips, activeGrp, seats) {
-    if (!activeGrp) { effFold.classList.remove("open"); return; }
+  function renderEffortFold(effFold, effBar, chips, activeGrp, activeExt, extModels, seats) {
+    if (!activeGrp && !activeExt) { effFold.classList.remove("open"); return; }
     effBar.innerHTML = "";
-    const seg = document.createElement("div"); seg.className = "seg";
-    for (const v of activeGrp.variants) {
-      const b = document.createElement("button");
-      b.type = "button"; b.dataset.mod = v.model; b.textContent = v.effort;
-      b.classList.toggle("active", seats.includes("native:" + v.model));
-      seg.appendChild(b);
+    if (activeGrp) {
+      effBar.style.flexDirection = ""; effBar.style.alignItems = "";
+      const seg = document.createElement("div"); seg.className = "seg";
+      for (const v of activeGrp.variants) {
+        const b = document.createElement("button");
+        b.type = "button"; b.dataset.mod = v.model; b.textContent = v.effort;
+        b.classList.toggle("active", seats.includes("native:" + v.model));
+        seg.appendChild(b);
+      }
+      const lbl = document.createElement("span");
+      lbl.className = "hint"; lbl.style.margin = "0";
+      lbl.textContent = activeGrp.family.replace(/^Claude\\s+/i, "");
+      effBar.appendChild(seg); effBar.appendChild(lbl);
+    } else if (activeExt) {
+      effBar.style.flexDirection = "column"; effBar.style.alignItems = "stretch";
+      const top = document.createElement("div"); top.style.cssText = "display:flex;align-items:center;gap:5px;";
+      const sel = document.createElement("select"); sel.id = "ext-mod-sel"; sel.dataset.extId = activeExt.id; sel.style.cssText = "flex:1;min-width:120px;max-width:210px;padding:3px 6px;font-size:11.5px;";
+      for (const m of extModels || []) { const opt = document.createElement("option"); opt.value = m; opt.textContent = m; if (m === activeExt.modelId) opt.selected = true; sel.appendChild(opt); }
+      const fet = document.createElement("button"); fet.type = "button"; fet.className = "btn"; fet.dataset.extFetch = activeExt.id; fet.title = "拉取最新模型列表"; fet.textContent = "↻";
+      const cfgBtn = document.createElement("button"); cfgBtn.type = "button"; cfgBtn.className = "btn"; cfgBtn.dataset.extCfg = activeExt.id; cfgBtn.title = "编辑密钥与地址"; cfgBtn.textContent = "⚙";
+      top.appendChild(sel); top.appendChild(fet); top.appendChild(cfgBtn);
+      const bot = document.createElement("div"); bot.style.cssText = "display:flex;align-items:center;gap:6px;margin-top:4px;";
+      const lb = document.createElement("span"); lb.className = "hint"; lb.style.margin = "0"; lb.textContent = "思考强度";
+      const seg = document.createElement("div"); seg.className = "seg";
+      const curEff = String(activeExt.effort || "auto").toLowerCase();
+      for (const [val, txt] of [["auto","默认"],["low","Low"],["medium","Med"],["high","High"]]) {
+        const b = document.createElement("button"); b.type = "button"; b.dataset.extEff = val; b.dataset.extId = activeExt.id; b.textContent = txt;
+        b.classList.toggle("active", curEff === val);
+        seg.appendChild(b);
+      }
+      bot.appendChild(lb); bot.appendChild(seg);
+      effBar.appendChild(top); effBar.appendChild(bot);
     }
-    const lbl = document.createElement("span");
-    lbl.className = "hint"; lbl.style.margin = "0";
-    lbl.textContent = activeGrp.family.replace(/^Claude\\s+/i, "");
-    effBar.appendChild(seg); effBar.appendChild(lbl);
     const sub = chips.querySelector(".c-sub.open");
     const chip = sub && sub.parentElement;
     if (chip) {

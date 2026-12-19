@@ -286,10 +286,10 @@ export async function handleManageProvider(store, args) {
     }
   }
   if (action === "switch_model") {
-    const res = await store.switchExternalModel(args.id, args.modelId);
+    const res = await store.switchExternalModel(args.id, args.modelId, args.effort);
     if (!res.ok) return makeToolError(res.error);
     return {
-      content: [{ type: "text", text: `已切换 ${res.provider.label} 模型为：${res.provider.modelId}` }],
+      content: [{ type: "text", text: `已更新 ${res.provider.label}：${res.provider.modelId}（强度：${res.provider.effort || "auto"}）` }],
       structuredContent: res.snapshot,
     };
   }

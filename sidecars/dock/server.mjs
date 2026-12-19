@@ -105,7 +105,7 @@ export function startDockSidecar() {
           }
         }
         if (msg.action === "switchExtModel") {
-          const res = await store.switchExternalModel(msg.id, msg.modelId);
+          const res = await store.switchExternalModel(msg.id, msg.modelId, msg.effort);
           if (!res.ok) { client?.notifyAll(res.error || "切换失败", true); return buildActionReply(msg.sessionId, "switchExtModel", false, res.error, msg.reqId); }
           return buildActionReply(msg.sessionId, "switchExtModel", true, "", msg.reqId);
         }

@@ -272,24 +272,28 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
       const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
       if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
       const cur = state.config.externalProviders[idx];
-      const clean = [...new Set([cur.modelId, ...models].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
-      state.config.externalProviders[idx] = { ...cur, availableModels: clean };
+      const clean = [...new Set(models.map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
+      const nextModelId = clean.length > 0 && !clean.includes(cur.modelId) ? clean[0] : cur.modelId;
+      state.config.externalProviders[idx] = { ...cur, modelId: nextModelId, availableModels: clean.length > 0 ? clean : [cur.modelId] };
       return { value: { ok: true, provider: state.config.externalProviders[idx] } };
     });
     if (!res.ok) return res;
     return { ok: true, provider: res.provider, snapshot: getSnapshot() };
   }
 
-  async function switchExternalModel(id, modelId) {
+  async function switchExternalModel(id, modelId, effort) {
     const targetId = String(id || "").trim();
-    const nextMod = String(modelId || "").trim();
-    if (!nextMod) return { ok: false, error: "Model ID 不能为空" };
+    const nextMod = typeof modelId === "string" ? modelId.trim() : "";
+    const hasEff = typeof effort === "string" && VALID_EFFORTS.has(effort.trim().toLowerCase());
+    const nextEff = hasEff ? effort.trim().toLowerCase() : "";
+    if (!nextMod && !hasEff) return { ok: false, error: "缺少有效 Model ID 或思考强度" };
     const res = await io.mutateAndPersist(state, () => {
       const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
       if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
       const cur = state.config.externalProviders[idx];
-      const models = [...new Set([nextMod, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120);
-      state.config.externalProviders[idx] = { ...cur, modelId: nextMod, availableModels: models };
+      const modelVal = nextMod || cur.modelId;
+      const models = nextMod ? [...new Set([modelVal, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120) : (Array.isArray(cur.availableModels) ? cur.availableModels : []);
+      state.config.externalProviders[idx] = { ...cur, modelId: modelVal, effort: hasEff ? nextEff : (cur.effort || "auto"), availableModels: models };
       return { value: { ok: true, provider: state.config.externalProviders[idx] } };
     });
     if (!res.ok) return res;

@@ -288,22 +288,26 @@ export const PANEL_HELPER_JS = `
     }
     return sid.replace(/^native:/, "");
   }
-  function syncDatalist(sel, models, currentVal) {
+  function syncDatalist(sel, models, currentVal, strictList = false) {
     if (!sel) return;
-    const list = [...new Set([...(currentVal ? [currentVal] : []), ...(Array.isArray(models) ? models : [])].map((m) => String(m || "").trim()).filter(Boolean))];
+    const base = Array.isArray(models) ? models : [];
+    const rawList = strictList && base.length > 0 ? base : [...(currentVal ? [currentVal] : []), ...base];
+    const list = [...new Set(rawList.map((m) => String(m || "").trim()).filter(Boolean))];
     sel.innerHTML = "";
     if (!list.length) {
-      const opt = document.createElement("option"); opt.value = ""; opt.textContent = "（点「拉取」或手动输入模型）"; sel.appendChild(opt); return;
+      const opt = document.createElement("option"); opt.value = ""; opt.textContent = "（点「拉取」或输入 Key 自动拉取）"; sel.appendChild(opt); return;
     }
     for (const m of list) { const opt = document.createElement("option"); opt.value = m; opt.textContent = m; sel.appendChild(opt); }
     if (currentVal && list.includes(currentVal)) sel.value = currentVal;
+    else if (list.length > 0) sel.value = list[0];
   }
   function resolveExtList(prov, presets) {
-    const saved = Array.isArray(prov?.availableModels) ? prov.availableModels : [];
+    const saved = Array.isArray(prov?.availableModels) ? prov.availableModels.map((m) => String(m || "").trim()).filter(Boolean) : [];
+    if (saved.length > 0) return [...new Set([prov?.modelId, ...saved].map((m) => String(m || "").trim()).filter(Boolean))];
     const b = String(prov?.baseUrl || "").trim().replace(/\\/+$/, "").toLowerCase();
     const match = b ? (presets || []).find((x) => { const pb = String(x.baseUrl || "").trim().replace(/\\/+$/, "").toLowerCase(); return pb && (b === pb || b.startsWith(pb + "/") || pb.startsWith(b + "/")); }) : null;
     const pre = Array.isArray(match?.models) ? match.models : [];
-    return [...new Set([prov?.modelId, ...saved, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
+    return [...new Set([prov?.modelId, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
   }
   function renderInterjectChips(box, items, onClear) {
     box.innerHTML = "";

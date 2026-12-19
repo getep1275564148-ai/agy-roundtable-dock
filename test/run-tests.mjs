@@ -1176,6 +1176,27 @@ async function runE3BlockerCrossCheckTests(tempRoot) {
   });
   assert.equal(Boolean(setRes.result.isError), false);
   assert.equal(setRes.result.structuredContent.config.blockerCrossCheck, true);
+
+  // 9. External model post-add effort switching & stale default replacement on fetch
+  const extStore = createStoreFromEntry({ dataDir: path.join(tempRoot, "ext-effort-data") });
+  const saved = await extStore.saveExternalProvider({
+    id: "kimi-test",
+    label: "Kimi Test",
+    protocol: "openai",
+    baseUrl: "https://api.moonshot.cn/v1",
+    modelId: "kimi-k2-thinking",
+    effort: "auto",
+    apiKey: "sk-test-key-1234567890",
+  });
+  assert.equal(saved.ok, true);
+  const replaced = await extStore.setExternalProviderModels("kimi-test", ["kimi-k3-pro", "kimi-k3-flash"]);
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.provider.modelId, "kimi-k3-pro");
+  assert.deepEqual(replaced.provider.availableModels, ["kimi-k3-pro", "kimi-k3-flash"]);
+  const effOnly = await extStore.switchExternalModel("kimi-test", undefined, "high");
+  assert.equal(effOnly.ok, true);
+  assert.equal(effOnly.provider.modelId, "kimi-k3-pro");
+  assert.equal(effOnly.provider.effort, "high");
 }
 
 async function main() {

@@ -5,12 +5,33 @@
 
 export const OVERLAY_PROVIDER_FORM_RUNTIME_FN = `
     const bindProviderFormControls = (root, ctx) => {
+      let autoFetchTimer = null, lastAutoFetchSig = "";
+      const triggerFetch = (silentIfSame = false) => {
+        const proto = root.getElementById("p-proto").value;
+        const url = root.getElementById("p-url").value.trim();
+        const key = root.getElementById("p-key").value.trim();
+        if (!/^https?:\\/\\//i.test(url)) return;
+        const sig = proto + "|" + url + "|" + key;
+        if (silentIfSame && (key.length < 12 || sig === lastAutoFetchSig)) return;
+        lastAutoFetchSig = sig;
+        const reqId = ctx.invoke({ action: "fetchModels", source: "form", id: ctx.getEditingId(), protocol: proto, baseUrl: url, apiKey: key });
+        ctx.setLastFetchReqId(reqId);
+        ctx.notify(silentIfSame ? "检测到 API Key，正在自动拉取可用模型..." : "正在拉取可用模型列表...");
+      };
       const pSel = root.getElementById("p-preset");
       if (pSel) pSel.onchange = () => {
+        lastAutoFetchSig = "";
         ctx.applyPresetToForm(root, pSel.value, true);
         const p = (ctx.getCfg().providerPresets || []).find((x) => x.id === pSel.value);
         ctx.setFormModels(p && Array.isArray(p.models) ? [...p.models] : []);
+        if (root.getElementById("p-key").value.trim().length >= 12) triggerFetch(true);
       };
+      const pKey = root.getElementById("p-key");
+      if (pKey && pKey.addEventListener) pKey.addEventListener("input", () => {
+        if (autoFetchTimer) clearTimeout(autoFetchTimer);
+        if (pKey.value.trim().length < 12) return;
+        autoFetchTimer = setTimeout(() => triggerFetch(true), 700);
+      });
       const pPick = root.getElementById("p-m-pick");
       if (pPick) pPick.onchange = () => { if (pPick.value) root.getElementById("p-mid").value = pPick.value; };
       const pImpTgl = root.getElementById("p-imp-tgl");
@@ -24,11 +45,7 @@ export const OVERLAY_PROVIDER_FORM_RUNTIME_FN = `
         ctx.notify("正在导入供应商插件...");
       };
       const pFet = root.getElementById("p-fet");
-      if (pFet) pFet.onclick = () => {
-        const reqId = ctx.invoke({ action: "fetchModels", source: "form", id: ctx.getEditingId(), protocol: root.getElementById("p-proto").value, baseUrl: root.getElementById("p-url").value, apiKey: root.getElementById("p-key").value });
-        ctx.setLastFetchReqId(reqId);
-        ctx.notify("正在拉取可用模型列表...");
-      };
+      if (pFet) pFet.onclick = () => triggerFetch(false);
       const pPrb = root.getElementById("p-prb");
       if (pPrb) pPrb.onclick = () => {
         ctx.invoke({ action: "probeProvider", id: ctx.getEditingId(), label: root.getElementById("p-lbl").value, protocol: root.getElementById("p-proto").value, baseUrl: root.getElementById("p-url").value, modelId: root.getElementById("p-mid").value, effort: root.getElementById("p-eff").value, apiKey: root.getElementById("p-key").value });
