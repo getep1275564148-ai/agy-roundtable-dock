@@ -43,6 +43,8 @@ export const DEFAULT_CONFIG = Object.freeze({
   nativeModelsUpdatedAt: 0,
   externalProviders: [],
   bypassArmorForAdvisor: true,
+  blockerCrossCheck: false,
+  uiLocale: "zh-CN",
 });
 
 export const MODE_LABELS = {

@@ -53,6 +53,7 @@ export const PANEL_CSS = `
   }
   textarea { resize: vertical; min-height: 54px; }
   select:focus, input:focus { border-color: var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .grow { flex: 1; min-width: 0; }
   .btn { border: 1px solid var(--bd-1); background: var(--bg-3); color: var(--fg-1); border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 500; cursor: pointer; font-family: inherit; white-space: nowrap; }
   .btn:hover:not(:disabled) { filter: brightness(1.08); }
@@ -105,71 +106,74 @@ export const PANEL_BODY = `
   <div class="card">
     <div class="row">
       <div class="title-wrap">
-        <h1 class="title">圆桌顾问</h1>
+        <h1 class="title" id="panel-title">圆桌顾问</h1>
         <span class="badge" id="phase-badge">待命中</span>
       </div>
-      <div class="seg" id="density-seg" title="面板展示复杂度">
-        <button type="button" data-density="compact">极简</button>
-        <button type="button" data-density="standard">标准</button>
-        <button type="button" data-density="detailed">完整</button>
+      <div class="row" style="gap:5px;">
+        <div class="seg" id="density-seg" role="group" aria-label="面板密度" title="面板展示复杂度">
+          <button type="button" data-density="compact" aria-pressed="false">极简</button>
+          <button type="button" data-density="standard" aria-pressed="false">标准</button>
+          <button type="button" data-density="detailed" aria-pressed="false">完整</button>
+        </div>
+        <button type="button" class="btn" id="lang-toggle-btn" style="padding:3px 7px;font-size:11px;" title="切换界面语言 / Switch to English" aria-label="切换为英文界面">EN</button>
       </div>
     </div>
     <div class="hint" id="topic-line">当前议题：尚未发起空白会诊</div>
   </div>
 
   <div class="card">
-    <div class="label">介入档位（全局生效 · 0 token 秒切）</div>
-    <div class="seg full" id="mode-seg">
-      <button type="button" data-mode="off">关闭</button>
-      <button type="button" data-mode="guided">询问</button>
-      <button type="button" data-mode="auto">自动</button>
+    <div class="label" id="mode-label">介入档位（全局生效 · 0 token 秒切）</div>
+    <div class="seg full" id="mode-seg" role="group" aria-label="介入档位">
+      <button type="button" data-mode="off" aria-pressed="false">关闭</button>
+      <button type="button" data-mode="guided" aria-pressed="false">询问</button>
+      <button type="button" data-mode="auto" aria-pressed="false">自动</button>
     </div>
     <div class="hint" id="mode-hint">高杠杆节点先亮简报等你点头。</div>
-    <div class="seg two" id="cadence-seg" style="margin-top:6px;">
-      <button type="button" data-cadence="auto_consensus">自动多轮（辩至共识）</button>
-      <button type="button" data-cadence="step_manual">手动逐轮（逐轮拍板）</button>
+    <div class="seg two" id="cadence-seg" role="group" aria-label="推进节奏" style="margin-top:6px;">
+      <button type="button" data-cadence="auto_consensus" aria-pressed="false">自动多轮（辩至共识）</button>
+      <button type="button" data-cadence="step_manual" aria-pressed="false">手动逐轮（逐轮拍板）</button>
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <span class="label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
-      <button type="button" class="btn" id="toggle-provider-btn">+ API 模型</button>
+      <span class="label" id="seats-label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
+      <button type="button" class="btn" id="toggle-provider-btn" aria-expanded="false" aria-controls="provider-fold">+ API 模型</button>
     </div>
     <div class="chips" id="seats-chips"></div>
-    <div class="fold" id="effort-fold"><div class="fold-in"><div class="eff-bar" id="effort-bar"></div></div></div>
-    <div class="fold" id="provider-fold"><div class="fold-in"><div class="form" id="provider-form">
+    <div class="fold" id="effort-fold" aria-hidden="true"><div class="fold-in"><div class="eff-bar" id="effort-bar"></div></div></div>
+    <div class="fold" id="provider-fold" aria-hidden="true"><div class="fold-in"><div class="form" id="provider-form">
       <div class="row">
-        <select class="grow" id="prov-preset" title="选择内置或插件供应商预设"></select>
-        <button type="button" class="btn" id="prov-imp-tgl">导入插件</button>
+        <select class="grow" id="prov-preset" title="选择内置或插件供应商预设" aria-label="供应商预设"></select>
+        <button type="button" class="btn" id="prov-imp-tgl" aria-expanded="false" aria-controls="prov-imp-fold">导入插件</button>
       </div>
-      <div class="fold" id="prov-imp-fold"><div class="fold-in">
+      <div class="fold" id="prov-imp-fold" aria-hidden="true"><div class="fold-in">
         <div class="row" style="flex-direction:column;align-items:stretch;gap:5px;">
-          <textarea id="prov-imp-txt" placeholder="粘贴 Magpie 风格 JSON 插件（含 id/name/baseUrl/protocol/models，支持数组）"></textarea>
+          <textarea id="prov-imp-txt" aria-label="供应商插件 JSON 内容" placeholder="粘贴 Magpie 风格 JSON 插件（含 id/name/baseUrl/protocol/models，支持数组）"></textarea>
           <button type="button" class="btn primary" id="prov-imp-btn">安装 JSON 插件</button>
         </div>
       </div></div>
       <div class="row">
-        <input type="text" class="grow" id="prov-label" placeholder="显示名（如 DeepSeek-R1）" />
-        <select id="prov-proto">
+        <input type="text" class="grow" id="prov-label" aria-label="供应商显示名" placeholder="显示名（如 DeepSeek-R1）" />
+        <select id="prov-proto" aria-label="API 协议">
           <option value="openai">OpenAI 兼容</option>
           <option value="anthropic">Anthropic</option>
           <option value="gemini">Gemini</option>
         </select>
       </div>
-      <input type="text" id="prov-url" placeholder="Base URL（如 https://api.deepseek.com）" />
+      <input type="text" id="prov-url" aria-label="API Base URL" placeholder="Base URL（如 https://api.deepseek.com）" />
       <div class="row">
-        <select class="grow" id="prov-m-pick" title="选择预设或已拉取的模型"></select>
+        <select class="grow" id="prov-m-pick" title="选择预设或已拉取的模型" aria-label="选择已拉取模型"></select>
         <button type="button" class="btn" id="prov-fetch" title="从 /models 自动拉取模型列表">拉取</button>
       </div>
       <div class="row">
-        <input type="text" class="grow" id="prov-mid" placeholder="或手动输入 Model ID（如 deepseek-chat）" />
-        <select id="prov-eff">
+        <input type="text" class="grow" id="prov-mid" aria-label="模型 ID" placeholder="或手动输入 Model ID（如 deepseek-chat）" />
+        <select id="prov-eff" aria-label="思考强度">
           <option value="auto">思考强度: 默认</option>
           <option value="low">Low</option>
           <option value="medium">Medium</option>
           <option value="high">High</option>
         </select>
       </div>
-      <input type="password" id="prov-key" placeholder="输入 API Key（仅存本地 secrets.json）" />
+      <input type="password" id="prov-key" aria-label="API Key" placeholder="输入 API Key（仅存本地 secrets.json）" />
       <div class="row">
         <button type="button" class="btn" id="prov-test">测试连接</button>
         <button type="button" class="btn" id="prov-probe" title="发送轻量流式探测（max_tokens=64），检测 SSE / TTFT / TTFC / reasoning_effort">探针</button>
@@ -186,14 +190,14 @@ export const PANEL_BODY = `
   </div>
   <div class="card" id="metrics-card">
     <div class="row" style="margin-bottom:6px;">
-      <span class="label" style="margin:0;">消耗计步器（原生 + 外部 API）</span>
-      <div class="row" style="gap:5px;"><span class="hint" style="margin:0;">简报锁</span><div class="seg" id="brief-limit-seg"><button type="button" data-limit="1800">1800</button><button type="button" data-limit="3000">3000</button></div></div>
+      <span class="label" id="metrics-label" style="margin:0;">消耗计步器（原生 + 外部 API）</span>
+      <div class="row" style="gap:5px;"><span class="hint" id="brief-lock-label" style="margin:0;">简报锁</span><div class="seg" id="brief-limit-seg" role="group" aria-label="简报字数上限"><button type="button" data-limit="1800" aria-pressed="false">1800</button><button type="button" data-limit="3000" aria-pressed="false">3000</button></div></div>
     </div>
     <div class="metrics" id="metrics-grid">
-      <div class="metric"><div class="metric-val" id="m-rounds">0</div><div class="metric-k">交互轮次</div></div>
-      <div class="metric"><div class="metric-val" id="m-claude">0/0</div><div class="metric-k">原生/API</div></div>
-      <div class="metric"><div class="metric-val" id="m-chars">0</div><div class="metric-k">累计字数</div></div>
-      <div class="metric"><div class="metric-val" id="m-tokens">~0</div><div class="metric-k">估算 tok</div></div>
+      <div class="metric"><div class="metric-val" id="m-rounds">0</div><div class="metric-k" id="mk-rounds">交互轮次</div></div>
+      <div class="metric"><div class="metric-val" id="m-claude">0/0</div><div class="metric-k" id="mk-claude">原生/API</div></div>
+      <div class="metric"><div class="metric-val" id="m-chars">0</div><div class="metric-k" id="mk-chars">累计字数</div></div>
+      <div class="metric"><div class="metric-val" id="m-tokens">~0</div><div class="metric-k" id="mk-tokens">估算 tok</div></div>
     </div>
     <div class="row" style="margin-top:10px;">
       <button type="button" class="btn primary grow" id="btn-evaluate">发起圆桌评估</button>
@@ -205,7 +209,7 @@ export const PANEL_BODY = `
       <button type="button" class="btn" id="btn-auto-cons">⚡ 自动辩至共识</button>
     </div>
     <div class="row" id="interject-row" style="margin-top:8px;">
-      <input type="text" class="grow" id="interject-input" placeholder="插话纠偏：输入补充约束或新要求..." />
+      <input type="text" class="grow" id="interject-input" aria-label="插话纠偏或补充约束" placeholder="插话纠偏：输入补充约束或新要求..." />
       <button type="button" class="btn" id="btn-interject">注入</button>
     </div>
     <div class="chips hidden" id="interject-chips"></div>
@@ -216,7 +220,7 @@ export const PANEL_BODY = `
 
   <div class="card hidden" id="conclusion-card">
     <div class="row" style="margin-bottom:6px;">
-      <h2 class="section-title" style="margin:0;">最新会诊结论</h2>
+      <h2 class="section-title" id="concl-title" style="margin:0;">最新会诊结论</h2>
       <div class="row" style="gap:6px;">
         <button type="button" class="btn" id="btn-copy">复制纪要</button>
         <button type="button" class="btn primary" id="btn-execute">按共识执行</button>
@@ -224,23 +228,23 @@ export const PANEL_BODY = `
     </div>
     <p class="summary-text" id="conclusion-summary">暂无结论</p>
     <div id="blindspots-wrap" class="hidden" style="margin-top:8px;">
-      <div class="section-title">顾问指出的盲区与反例</div>
+      <div class="section-title" id="blindspots-title">顾问指出的盲区与反例</div>
       <ul class="clean" id="blindspots-list"></ul>
     </div>
     <div id="decisions-wrap" class="hidden" style="margin-top:8px;">
-      <div class="section-title">待你拍板的取舍项</div>
+      <div class="section-title" id="decisions-title">待你拍板的取舍项</div>
       <ul class="clean" id="decisions-list"></ul>
     </div>
   </div>
 
   <div class="card hidden" id="stream-card">
     <div class="row" style="margin-bottom:8px;">
-      <span class="hint" style="margin:0;">外部提示词隔离：<b id="bypass-label">已开启(默认)</b></span>
+      <span class="hint" style="margin:0;"><span id="bypass-prefix">外部提示词隔离：</span><b id="bypass-label">已开启(默认)</b></span>
       <button type="button" class="btn" id="btn-bypass">切换保护</button>
     </div>
     <div class="row" style="margin-bottom:8px;">
-      <h2 class="section-title" style="margin:0;">多模型圆桌会诊流</h2>
-      <select id="session-select" class="hidden" style="max-width:170px; padding:3px 6px; font-size:11.5px;"></select>
+      <h2 class="section-title" id="stream-title" style="margin:0;">多模型圆桌会诊流</h2>
+      <select id="session-select" class="hidden" aria-label="切换会诊会话" style="max-width:170px; padding:3px 6px; font-size:11.5px;"></select>
     </div>
     <div class="stream" id="stream-list"></div>
   </div>
@@ -288,35 +292,39 @@ export const PANEL_HELPER_JS = `
     }
     return sid.replace(/^native:/, "");
   }
-  function syncDatalist(sel, models, currentVal) {
+  function syncDatalist(sel, models, currentVal, strictList = false, loc = "zh-CN") {
     if (!sel) return;
-    const list = [...new Set([...(currentVal ? [currentVal] : []), ...(Array.isArray(models) ? models : [])].map((m) => String(m || "").trim()).filter(Boolean))];
+    const base = Array.isArray(models) ? models : [];
+    const rawList = strictList && base.length > 0 ? base : [...(currentVal ? [currentVal] : []), ...base];
+    const list = [...new Set(rawList.map((m) => String(m || "").trim()).filter(Boolean))];
     sel.innerHTML = "";
     if (!list.length) {
-      const opt = document.createElement("option"); opt.value = ""; opt.textContent = "（点「拉取」或手动输入模型）"; sel.appendChild(opt); return;
+      const opt = document.createElement("option"); opt.value = ""; opt.textContent = uiT(loc, "provPickEmpty"); sel.appendChild(opt); return;
     }
     for (const m of list) { const opt = document.createElement("option"); opt.value = m; opt.textContent = m; sel.appendChild(opt); }
     if (currentVal && list.includes(currentVal)) sel.value = currentVal;
+    else if (list.length > 0) sel.value = list[0];
   }
   function resolveExtList(prov, presets) {
-    const saved = Array.isArray(prov?.availableModels) ? prov.availableModels : [];
+    const saved = Array.isArray(prov?.availableModels) ? prov.availableModels.map((m) => String(m || "").trim()).filter(Boolean) : [];
+    if (saved.length > 0) return [...new Set([prov?.modelId, ...saved].map((m) => String(m || "").trim()).filter(Boolean))];
     const b = String(prov?.baseUrl || "").trim().replace(/\\/+$/, "").toLowerCase();
     const match = b ? (presets || []).find((x) => { const pb = String(x.baseUrl || "").trim().replace(/\\/+$/, "").toLowerCase(); return pb && (b === pb || b.startsWith(pb + "/") || pb.startsWith(b + "/")); }) : null;
     const pre = Array.isArray(match?.models) ? match.models : [];
-    return [...new Set([prov?.modelId, ...saved, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
+    return [...new Set([prov?.modelId, ...pre].map((m) => String(m || "").trim()).filter(Boolean))];
   }
-  function renderInterjectChips(box, items, onClear) {
+  function renderInterjectChips(box, items, onClear, loc = "zh-CN") {
     box.innerHTML = "";
     const arr = Array.isArray(items) ? items.filter(Boolean) : [];
     box.classList.toggle("hidden", arr.length === 0);
     if (!arr.length) return;
-    for (const item of arr) { const sp = document.createElement("span"); sp.className = "badge"; sp.textContent = "待带入：" + item; box.appendChild(sp); }
-    const clr = document.createElement("button"); clr.type = "button"; clr.className = "btn"; clr.style.padding = "2px 6px"; clr.textContent = "清空"; clr.onclick = onClear; box.appendChild(clr);
+    for (const item of arr) { const sp = document.createElement("span"); sp.className = "badge"; sp.textContent = uiT(loc, "interjectPendingPrefix") + item; box.appendChild(sp); }
+    const clr = document.createElement("button"); clr.type = "button"; clr.className = "btn"; clr.style.padding = "2px 6px"; clr.textContent = uiT(loc, "interjectClearBtn"); clr.onclick = onClear; box.appendChild(clr);
   }
-  function syncPresetSelect(sel, presets) {
+  function syncPresetSelect(sel, presets, loc = "zh-CN") {
     if (!sel) return;
     const list = Array.isArray(presets) ? presets : [];
-    const sig = JSON.stringify(list.map((p) => [p.id, p.label, p.source]));
+    const sig = loc + ":" + JSON.stringify(list.map((p) => [p.id, p.label, p.source]));
     if (sel.dataset.sig === sig) return;
     sel.dataset.sig = sig;
     const cur = sel.value || "deepseek";
@@ -324,7 +332,7 @@ export const PANEL_HELPER_JS = `
     for (const p of list) {
       const opt = document.createElement("option");
       opt.value = p.id;
-      opt.textContent = p.label + (p.source === "plugin" ? " (插件)" : "");
+      opt.textContent = p.label + (p.source === "plugin" ? uiT(loc, "pluginSuffix") : "");
       sel.appendChild(opt);
     }
     if (list.some((p) => p.id === cur)) sel.value = cur;

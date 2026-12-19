@@ -5,7 +5,12 @@
 import { estimateTokens, redactSecretText } from "./council-helpers.mjs";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const REASONING_MODEL_RE = /(?:^|\/)(?:o[134](?:-|$)|deepseek-r1|deepseek-flash)|reasoner|thinking/i;
+export const REASONING_MODEL_RE =
+  /(?:^|\/)(?:o[134](?:-|$)|deepseek-r1|deepseek-flash|kimi-k(?:2\.5|3(?:\.\d+)?)(?:-|$)|minimax-m\d+(?:\.\d+)?(?:-|$)|glm-z1(?:-|$)|qwq(?:-|$))|reasoner|thinking/i;
+
+export function isReasoningModel(modelId) {
+  return REASONING_MODEL_RE.test(String(modelId || "").trim());
+}
 
 async function readResponseTextLimited(resp, maxBytes = MAX_RESPONSE_BYTES) {
   if (!resp.body || typeof resp.body.getReader !== "function") {
@@ -48,21 +53,21 @@ export function validateBaseUrl(raw) {
   return { ok: true, normalized: input.replace(/\/+$/, "") };
 }
 
-function buildOpenAiUrl(baseUrl) {
+export function buildOpenAiUrl(baseUrl) {
   const clean = baseUrl.replace(/\/+$/, "");
   if (/\/chat\/completions$/i.test(clean)) return clean;
   if (/\/v\d+(?:alpha|beta)?$/i.test(clean)) return `${clean}/chat/completions`;
   return `${clean}/v1/chat/completions`;
 }
 
-function buildAnthropicUrl(baseUrl) {
+export function buildAnthropicUrl(baseUrl) {
   const clean = baseUrl.replace(/\/+$/, "");
   if (/\/messages$/i.test(clean)) return clean;
   if (/\/v1$/i.test(clean)) return `${clean}/messages`;
   return `${clean}/v1/messages`;
 }
 
-function buildGeminiUrl(baseUrl, modelId) {
+export function buildGeminiUrl(baseUrl, modelId) {
   const clean = baseUrl.replace(/\/+$/, "");
   if (/:generateContent$/i.test(clean)) return clean;
   const encodedModel = encodeURIComponent(modelId);
@@ -184,7 +189,7 @@ export async function callExternalAdvisor({
     const apiMessages = systemPrompt
       ? [{ role: "system", content: systemPrompt }, ...normMsgs]
       : normMsgs;
-    const isReasoning = REASONING_MODEL_RE.test(modelId);
+    const isReasoning = isReasoningModel(modelId);
     payload = {
       model: modelId,
       messages: apiMessages,
@@ -212,12 +217,23 @@ export async function callExternalAdvisor({
     return { resp: r, rawText: txt, data: parsed };
   };
 
-  let { resp, rawText, data } = await postJson(payload);
-  // Retry once without reasoning_effort if an OpenAI-compatible gateway rejects that parameter.
-  if (!resp.ok && resp.status === 400 && payload.reasoning_effort !== undefined && /reasoning_effort/i.test(rawText)) {
-    const fallbackPayload = { ...payload };
-    delete fallbackPayload.reasoning_effort;
-    ({ resp, rawText, data } = await postJson(fallbackPayload));
+  let activePayload = payload;
+  let { resp, rawText, data } = await postJson(activePayload);
+  // Targeted HTTP 400 fallbacks (max 2 retries): strip reasoning_effort or temperature only when explicitly rejected.
+  for (let retry = 0; retry < 2 && !resp.ok && resp.status === 400; retry += 1) {
+    if (activePayload.reasoning_effort !== undefined && /reasoning_effort/i.test(rawText)) {
+      activePayload = { ...activePayload };
+      delete activePayload.reasoning_effort;
+      ({ resp, rawText, data } = await postJson(activePayload));
+      continue;
+    }
+    if (activePayload.temperature !== undefined && /temperature/i.test(rawText)) {
+      activePayload = { ...activePayload };
+      delete activePayload.temperature;
+      ({ resp, rawText, data } = await postJson(activePayload));
+      continue;
+    }
+    break;
   }
 
   if (!resp.ok) {
@@ -239,7 +255,7 @@ export async function callExternalAdvisor({
 
   if (!text) {
     const finishReason = data?.choices?.[0]?.finish_reason || data?.candidates?.[0]?.finishReason || "";
-    const hasReasoning = Boolean(data?.choices?.[0]?.message?.reasoning_content);
+    const hasReasoning = Boolean(data?.choices?.[0]?.message?.reasoning_content || data?.choices?.[0]?.message?.reasoning);
     const hint = hasReasoning ? "（思考内容未落入正文，可能 max_tokens 不足）" : finishReason ? `（finish_reason=${finishReason}）` : "";
     throw new Error(`${provider?.label || modelId} 返回空内容${hint}`);
   }

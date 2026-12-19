@@ -2,6 +2,20 @@
 
 All notable changes to `agy-roundtable-dock` are documented in this file.
 
+## [0.5.0] - 2026-12-19
+
+### Added
+- **E1 中英双语界面（`src/ui-i18n.mjs`）**：新增零依赖单点真相词典（`zh-CN` / `en-US` 键集 1:1 对齐）及 `UI_I18N_RUNTIME_JS`；浮窗（`#d-lang`）与侧栏（`#lang-toggle-btn`）均支持 **0-token 一键切换 `EN / 中`** 并双端同步持久化至 `uiLocale`（老 `state.json` 缺省回落 `zh-CN`，非法值拒绝并校验 Schema 枚举）。
+- **E2 无障碍与键盘操作（A11y）**：为浮窗抽屉与侧栏补齐 `:focus-visible` 焦点环、`role="dialog"` / `role="group"`、`aria-pressed` / `aria-expanded` / `aria-controls` / `aria-label` 语义；新增分层 `Escape` 关闭（导入框 → 供应商表单 → 展开托盘 → 关闭抽屉）、`Tab / Shift+Tab` 焦点陷阱与关闭后焦点回弹。
+- **E3 可选 `[Blocker]` 轻量交叉复核（`src/blocker-crosscheck.mjs`）**：默认关闭（`blockerCrossCheck: false`），`≥ 3` 席位时剥离代码块并仅抽取行首 `[Blocker]` 条目，匿名化为 `Seat-A/B/C` 生成轻量交叉复核提示词，接入 `council_panel` 与 `call_external`。
+- **E4 推理模型兼容性与 MiniMax 预设**：扩展 `REASONING_MODEL_RE` 覆盖 `kimi-k2.5` / `kimi-k3*` / `minimax-m*` / `glm-z1` / `qwq`；新增内置 **MiniMax** 预设（默认 `https://api.minimaxi.com/v1`，内置预设共 **16** 家）并更新 Moonshot 预设含 `kimi-k3.1-pro`；OpenAI 兼容请求遇 HTTP 400 `temperature` 错误自动剥离重试（与 `reasoning_effort` 合计最多 2 次）；空内容提示同步检查 `message.reasoning`；`provider-probe.mjs` 复用 `external-client.mjs` URL 构造与推理检测并上报 `reasoningModel`。
+
+### Fixed
+- **外部 API 填 Key 自动拉取与事后切换思考强度**：输入 API Key（长度 `>= 12` 且 Base URL 合法）防抖 700ms 自动触发 `/models` 拉取（按 `proto|url|key` 去重）；拉取成功不再把过时默认 `modelId` 混入列表，若旧默认不在范围内则自动切至首个可用模型；`switchExternalModel` 支持单独更新 `effort` / `modelId` 或同时更新，双端已添加的外部席位展开托盘均新增 **`默认 / Low / Med / High`** 思考强度切换条与徽标后缀。
+
+### Tests
+- `test/run-tests.mjs` 覆盖 E3 交叉复核、E2 静态 ARIA 与键盘逻辑、E4 24 正例 / 17 负例正则与 HTTP 400 `temperature` 降级、E1 键集 1:1 对齐与 Schema/持久化回落回归，全部零依赖通过（`src/`、`sidecars/dock/`、`scripts/` 全部保持 `< 600` 行）。
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

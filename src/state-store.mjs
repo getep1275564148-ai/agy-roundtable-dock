@@ -26,6 +26,7 @@ import { validateBaseUrl } from "./external-client.mjs";
 import { createProviderPluginStore } from "./provider-presets.mjs";
 import { createSecretStore } from "./secret-store.mjs";
 import { createStatePersistence } from "./state-io.mjs";
+import { VALID_UI_LOCALES } from "./ui-i18n.mjs";
 
 export {
   DEFAULT_CONFIG,
@@ -35,6 +36,7 @@ export {
   VALID_MODES,
   VALID_PHASES,
   VALID_STRATEGIES,
+  VALID_UI_LOCALES,
   buildMinutesMarkdown,
   estimateTokens,
   resolveClaudeModel,
@@ -66,6 +68,8 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
       nativeModelsUpdatedAt: 0,
       externalProviders: [],
       bypassArmorForAdvisor: true,
+      blockerCrossCheck: false,
+      uiLocale: DEFAULT_CONFIG.uiLocale,
     },
     activeSessionId: "default",
     sessions: {
@@ -152,7 +156,7 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
   }
 
   async function setConfig({
-    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, briefCharLimit, bypassArmorForAdvisor, sessionId,
+    mode, cadence, maxAutoRounds, selectedModel, selectedSeats, uiDensity, uiLocale, briefCharLimit, bypassArmorForAdvisor, blockerCrossCheck, sessionId,
   } = {}) {
     let changed = false, guardChanged = false, targetSid = sessionId;
     const outcome = await io.mutateAndPersist(state, () => {
@@ -204,12 +208,18 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
         if (!VALID_DENSITIES.has(d)) return { skipPersist: true, value: { ok: false, error: `无效面板复杂度: ${uiDensity}` } };
         state.config.uiDensity = d;
       }
+      if (uiLocale !== undefined) {
+        const loc = String(uiLocale).trim();
+        if (!VALID_UI_LOCALES.has(loc)) return { skipPersist: true, value: { ok: false, error: `无效界面语言: ${uiLocale}，仅支持 zh-CN / en-US` } };
+        state.config.uiLocale = loc;
+      }
       if (briefCharLimit !== undefined) {
         const num = Number(briefCharLimit);
         if (!Number.isFinite(num) || num < 300 || num > 8000) return { skipPersist: true, value: { ok: false, error: "简报字数上限需在 300–8000 之间" } };
         state.config.briefCharLimit = Math.round(num); changed = true;
       }
       if (bypassArmorForAdvisor !== undefined) { state.config.bypassArmorForAdvisor = Boolean(bypassArmorForAdvisor); guardChanged = true; }
+      if (blockerCrossCheck !== undefined) { state.config.blockerCrossCheck = blockerCrossCheck === true; }
       return { value: { ok: true } };
     });
     if (!outcome || !outcome.ok) return outcome;
@@ -270,24 +280,28 @@ export function createCouncilStore({ dataDir, pluginRoot = "" } = {}) {
       const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
       if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
       const cur = state.config.externalProviders[idx];
-      const clean = [...new Set([cur.modelId, ...models].map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
-      state.config.externalProviders[idx] = { ...cur, availableModels: clean };
+      const clean = [...new Set(models.map((m) => String(m || "").trim()).filter(Boolean))].slice(0, 120);
+      const nextModelId = clean.length > 0 && !clean.includes(cur.modelId) ? clean[0] : cur.modelId;
+      state.config.externalProviders[idx] = { ...cur, modelId: nextModelId, availableModels: clean.length > 0 ? clean : [cur.modelId] };
       return { value: { ok: true, provider: state.config.externalProviders[idx] } };
     });
     if (!res.ok) return res;
     return { ok: true, provider: res.provider, snapshot: getSnapshot() };
   }
 
-  async function switchExternalModel(id, modelId) {
+  async function switchExternalModel(id, modelId, effort) {
     const targetId = String(id || "").trim();
-    const nextMod = String(modelId || "").trim();
-    if (!nextMod) return { ok: false, error: "Model ID 不能为空" };
+    const nextMod = typeof modelId === "string" ? modelId.trim() : "";
+    const hasEff = typeof effort === "string" && VALID_EFFORTS.has(effort.trim().toLowerCase());
+    const nextEff = hasEff ? effort.trim().toLowerCase() : "";
+    if (!nextMod && !hasEff) return { ok: false, error: "缺少有效 Model ID 或思考强度" };
     const res = await io.mutateAndPersist(state, () => {
       const idx = state.config.externalProviders.findIndex((p) => p.id === targetId);
       if (idx < 0) return { skipPersist: true, value: { ok: false, error: "未找到该外部模型配置" } };
       const cur = state.config.externalProviders[idx];
-      const models = [...new Set([nextMod, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120);
-      state.config.externalProviders[idx] = { ...cur, modelId: nextMod, availableModels: models };
+      const modelVal = nextMod || cur.modelId;
+      const models = nextMod ? [...new Set([modelVal, ...(Array.isArray(cur.availableModels) ? cur.availableModels : [])])].slice(0, 120) : (Array.isArray(cur.availableModels) ? cur.availableModels : []);
+      state.config.externalProviders[idx] = { ...cur, modelId: modelVal, effort: hasEff ? nextEff : (cur.effort || "auto"), availableModels: models };
       return { value: { ok: true, provider: state.config.externalProviders[idx] } };
     });
     if (!res.ok) return res;

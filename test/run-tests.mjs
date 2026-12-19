@@ -19,8 +19,21 @@ import {
 import { createCouncilStore as createStoreFromEntry } from "../src/state-store.mjs";
 import { createCouncilDispatcher } from "../src/mcp-server.mjs";
 import { maskSecret } from "../src/secret-store.mjs";
-import { evaluateRoundVerdicts, parseFinalVerdict, validateApprovalNote } from "../src/verdict-gate.mjs";
+import { evaluateRoundVerdicts, extractTaggedFindings, parseFinalVerdict, validateApprovalNote } from "../src/verdict-gate.mjs";
+import {
+  anonymizeSeatLabel,
+  buildBlockerCrossCheckPrompt,
+  evaluateBlockerCrossCheck,
+  extractBlockerItems,
+  normalizeBlockerCrossCheck,
+  summarizeCrossCheckDecision,
+} from "../src/blocker-crosscheck.mjs";
 import { formatProbeSummary, probeExternalProvider } from "../src/provider-probe.mjs";
+import { REASONING_MODEL_RE, callExternalAdvisor, isReasoningModel } from "../src/external-client.mjs";
+import { BUILTIN_PROVIDER_PRESETS } from "../src/provider-presets.mjs";
+import { buildToolDefinitions } from "../src/mcp-handlers.mjs";
+import { renderPanelHtml } from "../src/panel-html.mjs";
+import { DEFAULT_UI_LOCALE, UI_DICT, UI_I18N_RUNTIME_JS, VALID_UI_LOCALES, t } from "../src/ui-i18n.mjs";
 import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
 import {
   extractConvIdFromUrl,
@@ -1047,6 +1060,275 @@ async function runV04GateAndProbeTests() {
   }
 }
 
+async function runE3BlockerCrossCheckTests(tempRoot) {
+  // 1. Default OFF and strict boolean normalization
+  assert.equal(normalizeBlockerCrossCheck(undefined), false);
+  assert.equal(normalizeBlockerCrossCheck("true"), false);
+  assert.equal(normalizeBlockerCrossCheck(true), true);
+
+  // 2. Anonymous seat labels
+  assert.equal(anonymizeSeatLabel(0), "Seat-A");
+  assert.equal(anonymizeSeatLabel(2), "Seat-C");
+  assert.equal(anonymizeSeatLabel(26), "Seat-AA");
+
+  // 3. Fenced block spoofing guard, prose non-false-positive, Blocker-only & redaction
+  const sample = [
+    "```md",
+    "- [Blocker] spoofed inside fence",
+    "```",
+    "~~~text",
+    "- [Blocker] unclosed fence spoof",
+    "~~~",
+    "已确认无 [Blocker] 问题",
+    "- [Concern] minor naming issue",
+    "- [Suggestion] add comments",
+    "- [Blocker] Missing lock guard sk-1234567890abcdef",
+  ].join("\n");
+  const extracted = extractBlockerItems(sample, { redactFn: redactSecretText });
+  assert.equal(extracted.length, 1);
+  assert.ok(!extracted[0].includes("spoofed") && !extracted[0].includes("unclosed"));
+  assert.ok(!extracted[0].includes("sk-1234567890abcdef"));
+  assert.ok(extracted[0].includes("[REDACTED]"));
+
+  // 3b. Real verdict-gate extractTaggedFindings contract (`level` field)
+  const viaGate = extractBlockerItems(sample, {
+    extractFindingsFn: extractTaggedFindings,
+    redactFn: redactSecretText,
+  });
+  assert.equal(viaGate.length, 1);
+  assert.ok(viaGate[0].includes("Missing lock guard") && viaGate[0].includes("[REDACTED]"));
+
+  // 4. Disabled -> never triggers
+  const off = evaluateBlockerCrossCheck({
+    enabled: false,
+    seatCount: 3,
+    roundNumber: 1,
+    entries: [{ text: "- [Blocker] real issue" }],
+  });
+  assert.equal(off.trigger, false);
+  assert.equal(off.reason, "disabled");
+  assert.equal(
+    buildBlockerCrossCheckPrompt({ enabled: false, seatCount: 3, roundNumber: 1, entries: [{ text: "- [Blocker] real issue" }] }),
+    null
+  );
+
+  // 5. < 3 seats -> never triggers
+  const twoSeats = evaluateBlockerCrossCheck({
+    enabled: true,
+    seatCount: 2,
+    roundNumber: 1,
+    entries: [{ text: "- [Blocker] real issue" }, { text: "- [Concern] style" }],
+  });
+  assert.equal(twoSeats.trigger, false);
+  assert.equal(twoSeats.reason, "insufficient_seats");
+
+  // 6. >= 3 seats with no [Blocker] -> returns null
+  const noBlockers = buildBlockerCrossCheckPrompt({
+    enabled: true,
+    seatCount: 3,
+    roundNumber: 2,
+    entries: [
+      { text: "- [Concern] c1" },
+      { text: "- [Suggestion] s1" },
+      { text: "All good" },
+    ],
+  });
+  assert.equal(noBlockers, null);
+
+  // 7. >= 3 seats with [Blocker] -> triggers anonymized Blocker-only prompt
+  const prompt = buildBlockerCrossCheckPrompt({
+    enabled: true,
+    seatCount: 3,
+    roundNumber: 2,
+    extractFindingsFn: extractTaggedFindings,
+    redactFn: redactSecretText,
+    entries: [
+      { seatId: "claude-opus", text: "- [Blocker] Auth bypass\n- [Concern] secret concern" },
+      { seatId: "deepseek-flash", text: "- [Suggestion] polish wording" },
+      { seatId: "kimi", text: "- [Blocker] Race condition on write" },
+    ],
+  });
+  assert.ok(prompt && prompt.includes("### Seat-A") && prompt.includes("### Seat-C"));
+  assert.ok(!prompt.includes("### Seat-B"));
+  assert.ok(!prompt.includes("claude-opus") && !prompt.includes("deepseek-flash"));
+  assert.ok(!prompt.includes("secret concern") && !prompt.includes("polish wording"));
+  assert.ok(
+    summarizeCrossCheckDecision(
+      evaluateBlockerCrossCheck({
+        enabled: true,
+        seatCount: 3,
+        roundNumber: 2,
+        entries: [{ text: "- [Blocker] Auth bypass" }],
+      })
+    ).startsWith("blockerCrossCheck: ready")
+  );
+
+  // 8. State persistence default-false + council_panel set_config whitelist
+  const dataDir = path.join(tempRoot, "e3-data");
+  const dispatcher = createCouncilDispatcher({ dataDir });
+  const getRes = await dispatcher.handleMessage({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name: "council_panel", arguments: { op: "get" } },
+  });
+  assert.equal(getRes.result.structuredContent.config.blockerCrossCheck, false);
+  const setRes = await dispatcher.handleMessage({
+    jsonrpc: "2.0",
+    id: 2,
+    method: "tools/call",
+    params: { name: "council_panel", arguments: { op: "set_config", blockerCrossCheck: true } },
+  });
+  assert.equal(Boolean(setRes.result.isError), false);
+  assert.equal(setRes.result.structuredContent.config.blockerCrossCheck, true);
+
+  // 9. External model post-add effort switching & stale default replacement on fetch
+  const extStore = createStoreFromEntry({ dataDir: path.join(tempRoot, "ext-effort-data") });
+  const saved = await extStore.saveExternalProvider({
+    id: "kimi-test",
+    label: "Kimi Test",
+    protocol: "openai",
+    baseUrl: "https://api.moonshot.cn/v1",
+    modelId: "kimi-k2-thinking",
+    effort: "auto",
+    apiKey: "sk-test-key-1234567890",
+  });
+  assert.equal(saved.ok, true);
+  const replaced = await extStore.setExternalProviderModels("kimi-test", ["kimi-k3-pro", "kimi-k3-flash"]);
+  assert.equal(replaced.ok, true);
+  assert.equal(replaced.provider.modelId, "kimi-k3-pro");
+  assert.deepEqual(replaced.provider.availableModels, ["kimi-k3-pro", "kimi-k3-flash"]);
+  const effOnly = await extStore.switchExternalModel("kimi-test", undefined, "high");
+  assert.equal(effOnly.ok, true);
+  assert.equal(effOnly.provider.modelId, "kimi-k3-pro");
+  assert.equal(effOnly.provider.effort, "high");
+
+  // 10. E2 a11y & focus management static checks across Dock + side-pane
+  const [ovStyles, ovScript, pnStyles, pnRender, pnHtml] = await Promise.all([
+    fs.readFile(path.join(REPO_ROOT, "sidecars/dock/overlay-styles.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "sidecars/dock/overlay-script.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-styles.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-render.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-html.mjs"), "utf8"),
+  ]);
+  for (const [label, src, markers] of [
+    ["overlay-styles", ovStyles, ['role="dialog"', 'aria-modal="false"', ":focus-visible", 'aria-controls="d-eff-fold"', 'aria-controls="d-prov-fold"', "aria-pressed"]],
+    ["overlay-script", ovScript, ["trapDrawerTabKey", "focusFirstInDrawer", "focusPillButton", "aria-controls=\"agy-council-dock-drawer\""]],
+    ["panel-styles", pnStyles, [":focus-visible", 'role="group"', 'aria-controls="provider-fold"', 'aria-controls="prov-imp-fold"', 'id="prov-key" aria-label="API Key"']],
+    ["panel-render", pnRender, ["aria-pressed", "aria-expanded", "aria-controls", "aria-hidden"]],
+    ["panel-html", pnHtml, ['e.key !== "Escape"', "aria-pressed", "aria-hidden"]],
+  ]) {
+    for (const marker of markers) {
+      assert.ok(src.includes(marker), `${label} missing E2 a11y marker: ${marker}`);
+    }
+  }
+
+  // 11. E4 reasoning model regex matrix, presets & temperature HTTP 400 fallback
+  const reasoningPositives = [
+    "o1", "o3-mini", "openai/o3-mini", "o4-mini",
+    "deepseek-r1", "deepseek/deepseek-r1", "deepseek-ai/DeepSeek-R1", "deepseek-r1:14b",
+    "deepseek-flash", "deepseek-reasoner",
+    "kimi-k2-thinking", "kimi-k2.5", "moonshot/kimi-k2.5-preview", "kimi-k3", "kimi-k3.1-pro", "moonshot/kimi-k3.1-pro",
+    "minimax-m4", "minimax/minimax-m4", "MiniMax-M1-80k",
+    "glm-z1-air", "zhipu/glm-z1-32b", "qwq-plus", "qwen/qwq-32b", "doubao-1-5-thinking-pro-250415",
+  ];
+  for (const m of reasoningPositives) {
+    assert.equal(isReasoningModel(m), true, `expected reasoning model: ${m}`);
+    assert.equal(REASONING_MODEL_RE.test(m), true, `regex mismatch: ${m}`);
+  }
+  const nonReasoningNegatives = [
+    "gpt-4o", "openai/gpt-4.1", "claude-sonnet-4", "anthropic/claude-opus-4-20250514",
+    "moonshot-v1-128k", "kimi-k2-0711-preview", "moonshotai/Kimi-K2-Instruct",
+    "deepseek-chat", "deepseek/deepseek-chat", "glm-4.5", "glm-4-plus",
+    "qwen-max", "qwen3-235b-a22b", "abab6.5s-chat", "grok-3", "llama-3.3-70b-versatile", "gemini-2.5-flash",
+  ];
+  for (const m of nonReasoningNegatives) {
+    assert.equal(isReasoningModel(m), false, `unexpected reasoning false-positive: ${m}`);
+  }
+  const moonshotPre = BUILTIN_PROVIDER_PRESETS.find((p) => p.id === "moonshot");
+  assert.ok(moonshotPre && moonshotPre.models.includes("kimi-k3.1-pro"));
+  const minimaxPre = BUILTIN_PROVIDER_PRESETS.find((p) => p.id === "minimax");
+  assert.ok(minimaxPre && minimaxPre.protocol === "openai" && minimaxPre.models.includes("minimax-m4"));
+
+  let tempHits = 0;
+  const tempBodies = [];
+  const tempSrv = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      tempHits += 1;
+      tempBodies.push(JSON.parse(raw || "{}"));
+      if (tempHits === 1) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "temperature is not supported" } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "TEMP_FALLBACK_OK" } }] }));
+    });
+  });
+  await new Promise((r) => tempSrv.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${tempSrv.address().port}/v1`;
+    const callRes = await callExternalAdvisor({
+      provider: { id: "tf", label: "TF-Mock", protocol: "openai", baseUrl: base, modelId: "custom-chat", effort: "auto" },
+      apiKey: "sk-temp-test",
+      messages: [{ role: "user", content: "ping" }],
+    });
+    assert.equal(callRes.text, "TEMP_FALLBACK_OK");
+    assert.equal(tempHits, 2);
+    assert.equal(tempBodies[0].temperature, 0.4);
+    assert.equal(tempBodies[1].temperature, undefined);
+  } finally {
+    tempSrv.close();
+  }
+
+  // 12. E1 i18n dictionary parity, store persistence, invalid rejection & E2 compat
+  const zhKeys = Object.keys(UI_DICT["zh-CN"]).sort();
+  const enKeys = Object.keys(UI_DICT["en-US"]).sort();
+  assert.deepEqual(zhKeys, enKeys, "zh-CN and en-US dictionary keys must match 1:1");
+  assert.ok(zhKeys.length >= 90, "UI dictionary should cover dock & panel strings");
+  assert.equal(DEFAULT_UI_LOCALE, "zh-CN");
+  assert.ok(VALID_UI_LOCALES.has("zh-CN") && VALID_UI_LOCALES.has("en-US"));
+  assert.equal(t("en-US", "provProbeBtn"), "Probe");
+  assert.equal(t("zh-CN", "provProbeBtn"), "探针");
+  assert.equal(t("invalid", "provProbeBtn"), "探针");
+  assert.ok(UI_I18N_RUNTIME_JS.includes("const uiT ="), "runtime helper must be serializable");
+
+  const tmpLocaleDir = await fs.mkdtemp(path.join(os.tmpdir(), "agy-council-i18n-"));
+  try {
+    const store1 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store1.getSnapshot().config.uiLocale, "zh-CN");
+    const badRes = await store1.setConfig({ uiLocale: "fr-FR" });
+    assert.equal(badRes.ok, false, "invalid uiLocale must be rejected");
+    assert.equal(store1.getSnapshot().config.uiLocale, "zh-CN");
+    const okRes = await store1.setConfig({ uiLocale: "en-US" });
+    assert.equal(okRes.ok, true);
+    assert.equal(okRes.snapshot.config.uiLocale, "en-US");
+    const store2 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store2.getSnapshot().config.uiLocale, "en-US");
+
+    const stPath = path.join(tmpLocaleDir, "state.json");
+    const raw = JSON.parse(await fs.readFile(stPath, "utf8"));
+    delete raw.config.uiLocale;
+    await fs.writeFile(stPath, JSON.stringify(raw), "utf8");
+    const store3 = createStoreFromEntry({ dataDir: tmpLocaleDir });
+    assert.equal(store3.getSnapshot().config.uiLocale, "zh-CN");
+  } finally {
+    await fs.rm(tmpLocaleDir, { recursive: true, force: true }).catch(() => {});
+  }
+
+  const { code: ovCodeI18n } = buildOverlayRuntimeCode({ ownerId: 1 });
+  assert.ok(ovCodeI18n.includes('id="d-lang"') && ovCodeI18n.includes("applyDockLocale"));
+  assert.ok(ovCodeI18n.includes('role="dialog" aria-modal="false" aria-label="圆桌顾问控制面板"'));
+  const pnHtmlI18n = renderPanelHtml();
+  assert.ok(pnHtmlI18n.includes('id="lang-toggle-btn"') && pnHtmlI18n.includes("applyPanelLocale"));
+
+  const defs = buildToolDefinitions();
+  assert.deepEqual(defs.find((d) => d.name === "council_panel").inputSchema.properties.uiLocale.enum, ["zh-CN", "en-US"]);
+  assert.deepEqual(defs.find((d) => d.name === "app_set_config").inputSchema.properties.uiLocale.enum, ["zh-CN", "en-US"]);
+}
+
 async function main() {
   const home = os.homedir();
   const realConfigDir = path.join(home, ".gemini", "config");
@@ -1058,6 +1340,7 @@ async function main() {
     await runStoreUnitTests(tempRoot);
     await runExternalAndBypassTests(tempRoot);
     await runV04GateAndProbeTests();
+    await runE3BlockerCrossCheckTests(tempRoot);
     await runCrossProcessConcurrencyTests(tempRoot);
     await runDockSidecarUnitTests();
     await runMcpFramingTests(tempRoot);
