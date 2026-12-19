@@ -23,7 +23,7 @@ All notable changes to `agy-roundtable-dock` are documented in this file.
 
 ### Added
 - `package.json`（零依赖元数据、`engines.node >= 18` 与 `npm test` / `npm run plugin:*` 入口）。
-- GitHub Actions CI 工作流模板（`.github/workflows/ci.yml`）：覆盖 `ubuntu-latest`（Node 20 / 22）与 `windows-latest`（Node 22）（待补齐 OAuth `workflow` scope 或通过网页端上传生效）。
+- GitHub Actions CI 工作流（`.github/workflows/ci.yml`）：覆盖 `ubuntu-latest`（Node 20 / 22）与 `windows-latest`（Node 22），已随 `workflow` 权限补齐正式推送启用。
 - `SECURITY.md`：明确威胁模型、CDP 回环注入边界、JSON 导入约束与 Windows / POSIX 文件权限差异。
 - `CONTRIBUTING.md`、`CHANGELOG.md` 与 GitHub Issue 模板（Bug / Feature）。
 - `test/run-tests.mjs` 新增回归测试：校验推理模型发送 `max_tokens: 8192` 且省略 `temperature`，非推理模型发送 `max_tokens: 2048` 与 `temperature: 0.4`；校验 `dist/mcp-server.mjs` 始终为指向 `../src/mcp-server.mjs` 的薄入口；扩展无 BOM 文件检查覆盖新增文档与 `package.json`。

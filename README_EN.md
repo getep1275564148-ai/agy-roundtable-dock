@@ -5,6 +5,7 @@
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
 [![Version: v0.3.2](https://img.shields.io/badge/version-v0.3.2-60a5fa.svg)](CHANGELOG.md)
+[![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
 [![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
