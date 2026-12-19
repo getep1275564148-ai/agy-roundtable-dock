@@ -1,0 +1,352 @@
+/**
+ * MCP tool schemas and external roundtable / provider orchestration helpers.
+ */
+import { ADVISOR_EXTERNAL_PROMPT, formatSeatLabel, parseSeatId } from "./council-helpers.mjs";
+import { callExternalAdvisor, fetchProviderModels, testExternalProvider } from "./external-client.mjs";
+
+export const PANEL_URI = "ui://agy-council/panel.html";
+
+export function buildToolDefinitions() {
+  return [
+    {
+      name: "council_panel",
+      title: "圆桌顾问",
+      description:
+        "打开或更新「圆桌顾问」会诊面板，读取/修改全局档位、模型席位、1800/3000 简报字数锁，或同步空白 Claude 与外部 API 顾问的并发圆桌讨论与结论。",
+      inputSchema: {
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          op: {
+            type: "string",
+            enum: [
+              "get",
+              "set_config",
+              "sync_models",
+              "await_approval",
+              "await_next_round",
+              "begin",
+              "round",
+              "call_external",
+              "conclude",
+              "mark_reset",
+              "error",
+            ],
+            description: "操作类型，省略时默认为 get。",
+          },
+          sessionId: { type: "string", description: "当前主会话 ID 或稳定话题键。" },
+          mode: { type: "string", enum: ["off", "guided", "auto"] },
+          cadence: { type: "string", enum: ["auto_consensus", "step_manual"] },
+          maxAutoRounds: { type: "number" },
+          selectedModel: { type: "string" },
+          selectedSeats: { type: "array", items: { type: "string" } },
+          uiDensity: { type: "string", enum: ["compact", "standard", "detailed"] },
+          briefCharLimit: { type: "number" },
+          bypassArmorForAdvisor: { type: "boolean" },
+          models: { type: "array", items: { type: "string" } },
+          topicSummary: { type: "string" },
+          strategy: { type: "string", enum: ["blind_first", "red_team", "followup"] },
+          modelUsed: { type: "string" },
+          workerName: { type: "string" },
+          workerNames: { type: "array", items: { type: "string" } },
+          activeSeats: { type: "array", items: { type: "string" } },
+          brief: { type: "string" },
+          allowLongBrief: { type: "boolean" },
+          actor: { type: "string", enum: ["gemini", "claude", "user"] },
+          seatId: { type: "string" },
+          seatLabel: { type: "string" },
+          seatKind: { type: "string", enum: ["main", "native", "external", "user"] },
+          seatIds: { type: "array", items: { type: "string" } },
+          prompt: { type: "string" },
+          systemPrompt: { type: "string" },
+          resetHistory: { type: "boolean" },
+          kind: { type: "string" },
+          content: { type: "string" },
+          summary: { type: "string" },
+          blindSpots: { type: "array", items: { type: "string" } },
+          pendingDecisions: { type: "array", items: { type: "string" } },
+          error: { type: "string" },
+        },
+      },
+      _meta: {
+        ui: { resourceUri: PANEL_URI, visibility: ["model", "app"] },
+        "com.google.antigravity/ui": {
+          entrypoints: [
+            { type: "aux_pane", title: "圆桌顾问" },
+            { type: "global", title: "圆桌顾问" },
+          ],
+        },
+      },
+    },
+    {
+      name: "app_get_state",
+      title: "获取顾问状态",
+      description: "供面板 UI 拉取全局配置与当前会话快照。",
+      inputSchema: { type: "object", properties: { sessionId: { type: "string" } } },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "app_set_config",
+      title: "更新顾问配置",
+      description: "供面板 UI 0-token 切换档位、模型席位、面板密度或免破甲开关。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          mode: { type: "string", enum: ["off", "guided", "auto"] },
+          cadence: { type: "string", enum: ["auto_consensus", "step_manual"] },
+          maxAutoRounds: { type: "number" },
+          selectedModel: { type: "string" },
+          selectedSeats: { type: "array", items: { type: "string" } },
+          uiDensity: { type: "string", enum: ["compact", "standard", "detailed"] },
+          briefCharLimit: { type: "number" },
+          bypassArmorForAdvisor: { type: "boolean" },
+          sessionId: { type: "string" },
+        },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "app_manage_provider",
+      title: "管理外部 API 模型",
+      description: "保存、删除、测试、拉取模型或导入供应商插件 JSON（密钥隔离存储在 secrets.json）。",
+      inputSchema: {
+        type: "object",
+        required: ["action"],
+        properties: {
+          action: { type: "string", enum: ["save", "delete", "test", "fetch_models", "switch_model", "import_plugin", "remove_plugin"] },
+          id: { type: "string" },
+          label: { type: "string" },
+          protocol: { type: "string", enum: ["openai", "anthropic", "gemini"] },
+          baseUrl: { type: "string" },
+          modelId: { type: "string" },
+          availableModels: { type: "array", items: { type: "string" } },
+          apiKey: { type: "string" },
+          effort: { type: "string", enum: ["auto", "low", "medium", "high"] },
+          autoSelect: { type: "boolean" },
+          pluginJson: { type: "string" },
+        },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+    {
+      name: "app_control",
+      title: "控制会诊状态",
+      description: "供面板 UI 发送暂停、重置、插话纠偏或切换会话操作。",
+      inputSchema: {
+        type: "object",
+        required: ["control"],
+        properties: {
+          control: {
+            type: "string",
+            enum: ["pause", "reset", "interject", "clear_interjection", "dismiss_reset_hint", "select_session"],
+          },
+          sessionId: { type: "string" },
+          text: { type: "string" },
+        },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
+  ];
+}
+
+export function summarizeSnapshotForModel(snapshot, extra = {}) {
+  const { config, session } = snapshot;
+  const seatSummary = (config.selectedSeats || [])
+    .map((s) => formatSeatLabel(s, config.externalProviders))
+    .join(" + ");
+  const cadLabel = config.cadence === "step_manual" ? "手动逐轮" : `自动多轮(上限${config.maxAutoRounds || 6}轮)`;
+  const lines = [
+    `[圆桌顾问状态] 档位=${config.mode} | 推进=${cadLabel} | 参会席位=${seatSummary || config.selectedModel} | 简报上限=${config.briefCharLimit}字 | 模型缓存=${config.nativeModelsCacheFresh ? "有效(24h)" : "待校准"} | 面板=${config.uiDensity}`,
+    `[当前会话] id=${session.sessionId} | 状态=${session.phase} | 轮次=${session.roundCount} | 原生=${session.claudeReplies} | 外部=${session.externalReplies || 0} | 估算=~${(session.estClaudeTokens || 0) + (session.estExternalTokens || 0)} tok`,
+  ];
+  if (session.resetHint && session.resetHint.needed) {
+    lines.push(`[跨阶段提示] resetSuggested=true，${session.resetHint.reason}`);
+  }
+  if (Array.isArray(extra.blindBriefMissing) && extra.blindBriefMissing.length > 0) {
+    lines.push(`[盲构分栏提示] 缺栏：${extra.blindBriefMissing.join(" / ")}（建议按 [目标][硬约束][实测事实][待解问题] 补齐）`);
+  }
+  if (session.workerName) {
+    lines.push(`[后台顾问实例] ${session.workerName} (resetRequested=${Boolean(session.resetRequested)})`);
+  }
+  if (extra.abortedByOff) {
+    lines.push(`[控制信号] abortedByOff=true，档位已切换为关闭，请立刻停止继续讨论`);
+  } else if (session.pauseRequested) {
+    lines.push(`[控制信号] pauseRequested=true，请立即收口并输出最终方案`);
+  }
+  if (session.modelChangedPending) {
+    lines.push(`[控制信号] modelChangedPending=true，用户在讨论中调整了顾问席位，收口或重开后生效`);
+  }
+  const interjections = Array.isArray(extra.pendingUserInterjection)
+    ? extra.pendingUserInterjection
+    : session.pendingUserInterjection || [];
+  if (interjections.length > 0) {
+    lines.push(`[用户插话约束] ${interjections.join(" ; ")}`);
+  }
+  if (extra.note) lines.push(extra.note);
+  return lines.join("\n");
+}
+
+export function makeToolError(text, extraStructured = {}) {
+  return { isError: true, content: [{ type: "text", text }], structuredContent: extraStructured };
+}
+
+export async function handleManageProvider(store, args) {
+  const action = String(args.action || "").trim();
+  if (action === "save") {
+    const res = await store.saveExternalProvider(args);
+    if (!res.ok) return makeToolError(res.error);
+    return {
+      content: [{ type: "text", text: `已保存外部模型：${res.provider.label} (${res.provider.protocol})` }],
+      structuredContent: res.snapshot,
+    };
+  }
+  if (action === "delete") {
+    const res = await store.deleteExternalProvider(args.id);
+    if (!res.ok) return makeToolError(res.error);
+    return { content: [{ type: "text", text: "已移除外部模型" }], structuredContent: res.snapshot };
+  }
+  if (action === "test") {
+    let provider = null;
+    let apiKey = typeof args.apiKey === "string" ? args.apiKey.trim() : "";
+    if (args.id) {
+      const auth = store.getExternalProviderAuth(args.id);
+      if (auth) {
+        const pick = (v, fb) => (typeof v === "string" && v.trim() ? v.trim() : fb);
+        provider = {
+          ...auth.provider,
+          label: pick(args.label, auth.provider.label),
+          protocol: pick(args.protocol, auth.provider.protocol),
+          baseUrl: pick(args.baseUrl, auth.provider.baseUrl),
+          modelId: pick(args.modelId, auth.provider.modelId),
+          effort: pick(args.effort, auth.provider.effort),
+        };
+        if (!apiKey) apiKey = auth.apiKey;
+      }
+    }
+    if (!provider) {
+      provider = {
+        id: "test",
+        label: args.label || args.modelId || "测试模型",
+        protocol: args.protocol || "openai",
+        baseUrl: args.baseUrl,
+        modelId: args.modelId,
+        effort: args.effort || "auto",
+      };
+    }
+    try {
+      const res = await testExternalProvider({ provider, apiKey });
+      return {
+        content: [{ type: "text", text: `连接成功 (${res.latencyMs}ms)：${res.preview}` }],
+        structuredContent: { ok: true, latencyMs: res.latencyMs, preview: res.preview },
+      };
+    } catch (err) {
+      return makeToolError(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (action === "fetch_models") {
+    let apiKey = typeof args.apiKey === "string" ? args.apiKey.trim() : "";
+    let protocol = args.protocol || "openai";
+    let baseUrl = args.baseUrl;
+    if (args.id) {
+      const auth = store.getExternalProviderAuth(args.id);
+      if (auth) {
+        if (!apiKey) apiKey = auth.apiKey;
+        if (!baseUrl) baseUrl = auth.provider.baseUrl;
+        if (!args.protocol) protocol = auth.provider.protocol;
+      }
+    }
+    try {
+      const res = await fetchProviderModels({ protocol, baseUrl, apiKey });
+      let snap = null;
+      if (args.id) {
+        const saved = await store.setExternalProviderModels(args.id, res.models);
+        if (saved.ok) snap = saved.snapshot;
+      }
+      return {
+        content: [{ type: "text", text: `已获取 ${res.models.length} 个可用模型` }],
+        structuredContent: { ...(snap || {}), ok: true, fetchedModels: res.models },
+      };
+    } catch (err) {
+      return makeToolError(err instanceof Error ? err.message : String(err));
+    }
+  }
+  if (action === "switch_model") {
+    const res = await store.switchExternalModel(args.id, args.modelId);
+    if (!res.ok) return makeToolError(res.error);
+    return {
+      content: [{ type: "text", text: `已切换 ${res.provider.label} 模型为：${res.provider.modelId}` }],
+      structuredContent: res.snapshot,
+    };
+  }
+  if (action === "import_plugin") {
+    const res = await store.importProviderPlugins(args.pluginJson || args.json || "");
+    if (!res.ok) return makeToolError(res.error);
+    return {
+      content: [{ type: "text", text: `已导入 ${res.imported.length} 个供应商插件：${res.imported.map((p) => p.label).join(" / ")}` }],
+      structuredContent: res.snapshot,
+    };
+  }
+  if (action === "remove_plugin") {
+    const res = await store.removeProviderPlugin(args.id);
+    if (!res.ok) return makeToolError(res.error);
+    return { content: [{ type: "text", text: "已移除自定义供应商插件" }], structuredContent: res.snapshot };
+  }
+  return makeToolError(`未知外部模型操作: ${action}`);
+}
+
+export async function handleCallExternal(store, args) {
+  const snap = store.getSnapshot(args.sessionId);
+  const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
+  if (!prompt) return makeToolError("call_external 需要非空 prompt");
+
+  const targetIds = Array.isArray(args.seatIds) && args.seatIds.length > 0
+    ? args.seatIds.map((s) => parseSeatId(s)).filter((p) => p.kind === "external").map((p) => p.value)
+    : (snap.config.selectedSeats || []).map((s) => parseSeatId(s)).filter((p) => p.kind === "external").map((p) => p.value);
+
+  if (targetIds.length === 0) return makeToolError("当前未勾选任何外部 API 模型席位");
+
+  const sysPrompt = typeof args.systemPrompt === "string" && args.systemPrompt.trim() ? args.systemPrompt.trim() : ADVISOR_EXTERNAL_PROMPT;
+  const sid = snap.activeSessionId;
+
+  const results = await Promise.allSettled(
+    targetIds.map(async (extId) => {
+      const auth = store.getExternalProviderAuth(extId);
+      if (!auth) throw new Error(`未找到外部模型 ${extId}`);
+      const prevMsgs = args.resetHistory ? [] : store.getExternalHistory(sid, extId);
+      const callRes = await callExternalAdvisor({
+        provider: auth.provider,
+        apiKey: auth.apiKey,
+        systemPrompt: sysPrompt,
+        messages: [...prevMsgs, { role: "user", content: prompt }],
+      });
+      await store.recordExternalTurn({
+        sessionId: sid,
+        provider: auth.provider,
+        prompt,
+        replyText: callRes.text,
+        usage: callRes.usage,
+        resetHistory: Boolean(args.resetHistory),
+      });
+      return { provider: auth.provider, ...callRes };
+    })
+  );
+
+  const latestSnap = store.getSnapshot(sid);
+  const blocks = [];
+  let okCount = 0;
+  for (let i = 0; i < results.length; i += 1) {
+    const r = results[i];
+    if (r.status === "fulfilled") {
+      okCount += 1;
+      const { provider, text, latencyMs, usage } = r.value;
+      blocks.push(`### [${provider.label} (${provider.modelId}) · ${latencyMs}ms · ~${usage.totalTokens} tok]\n${text}`);
+    } else {
+      blocks.push(`### [外部席位 ${targetIds[i]} 失败]\n${r.reason instanceof Error ? r.reason.message : String(r.reason)}`);
+    }
+  }
+  if (okCount === 0) return makeToolError(blocks.join("\n\n"), latestSnap);
+  return {
+    content: [{ type: "text", text: `${summarizeSnapshotForModel(latestSnap, { note: `外部并发完成 (${okCount}/${results.length})` })}\n\n${blocks.join("\n\n")}` }],
+    structuredContent: latestSnap,
+  };
+}

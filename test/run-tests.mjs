@@ -1,0 +1,834 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import crypto from "node:crypto";
+import fsSync from "node:fs";
+import fs from "node:fs/promises";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import {
+  computeResetHint,
+  groupClaudeModels,
+  parseModelFamilyEffort,
+  redactSecretText,
+  resolveClaudeModel,
+  validateBlindBrief,
+} from "../src/council-helpers.mjs";
+import { createCouncilStore as createStoreFromEntry } from "../src/state-store.mjs";
+import { createCouncilDispatcher } from "../src/mcp-server.mjs";
+import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
+import {
+  extractConvIdFromUrl,
+  filterLoopbackPageTargets,
+  resolveDevToolsPortCandidates,
+} from "../sidecars/dock/cdp-client.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+function hasUtf8Bom(buf) {
+  return buf.length >= 3 && buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf;
+}
+
+async function listFilesRecursive(dir) {
+  const out = [];
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  for (const e of entries) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      out.push(...(await listFilesRecursive(full)));
+    } else if (e.isFile()) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+async function snapshotDir(dir) {
+  if (!fsSync.existsSync(dir)) return [];
+  const files = await listFilesRecursive(dir);
+  const snaps = [];
+  for (const file of files) {
+    try {
+      const stat = await fs.stat(file);
+      const data = await fs.readFile(file);
+      const hash = crypto.createHash("sha256").update(data).digest("hex");
+      snaps.push({ file, mtimeMs: stat.mtimeMs, hash });
+    } catch {
+      // Ignore transient/locked files outside our control
+    }
+  }
+  return snaps;
+}
+
+async function runStaticHygieneChecks() {
+  const codeDirs = ["src", "dist", "scripts", "sidecars/dock"];
+  for (const d of codeDirs) {
+    const files = await listFilesRecursive(path.join(REPO_ROOT, d));
+    for (const file of files) {
+      const buf = await fs.readFile(file);
+      assert.equal(hasUtf8Bom(buf), false, `No BOM allowed on ${file}`);
+      const text = buf.toString("utf8");
+      const lines = text.split(/\r?\n/).length;
+      assert.ok(lines < 600, `File exceeds 600 lines (${lines}): ${file}`);
+      assert.equal(/process\.env\.TEST_/i.test(text), false, `Forbidden TEST_ env check in ${file}`);
+    }
+  }
+
+  const noBomFiles = [
+    "plugin.json",
+    "mcp_config.json",
+    "README.md",
+    "rules/AGENTS.md",
+    "skills/council/SKILL.md",
+    "install.sh",
+  ];
+  for (const rel of noBomFiles) {
+    const buf = await fs.readFile(path.join(REPO_ROOT, rel));
+    assert.equal(hasUtf8Bom(buf), false, `No BOM allowed on ${rel}`);
+  }
+
+  const shBuf = await fs.readFile(path.join(REPO_ROOT, "install.sh"));
+  assert.equal(shBuf.includes(13), false, "install.sh must use LF only (no CR)");
+
+  const ps1Buf = await fs.readFile(path.join(REPO_ROOT, "install.ps1"));
+  assert.equal(hasUtf8Bom(ps1Buf), true, "install.ps1 MUST start with UTF-8 BOM");
+}
+
+async function runStoreUnitTests(tempRoot) {
+  const dataDir = path.join(tempRoot, "data");
+  const pluginRoot = path.join(tempRoot, "plugin-copy");
+  await fs.mkdir(path.join(pluginRoot, "rules"), { recursive: true });
+  await fs.copyFile(
+    path.join(REPO_ROOT, "rules", "AGENTS.md"),
+    path.join(pluginRoot, "rules", "AGENTS.md")
+  );
+
+  const store = createStoreFromEntry({ dataDir, pluginRoot });
+  const initSnap = store.getSnapshot("conv-1");
+  assert.equal(initSnap.config.mode, "guided");
+  assert.equal(initSnap.config.selectedModel, "Claude Opus 5.5 (High)");
+  assert.equal(initSnap.config.knownClaudeModels.includes("Claude Haiku 4.5"), false, "Ghost model Haiku 4.5 must be gone");
+  assert.equal(initSnap.config.uiDensity, "standard");
+  assert.equal(initSnap.config.briefCharLimit, 1800);
+  assert.equal(initSnap.session.phase, "IDLE");
+
+  // 2-stage model family & effort grouping
+  const parsedFam = parseModelFamilyEffort("Claude Opus 5.5 (High)");
+  assert.equal(parsedFam.family, "Claude Opus 5.5");
+  assert.equal(parsedFam.effort, "high");
+  const grouped = groupClaudeModels(["Claude Opus 5.5 (High)", "Claude Opus 5.5 (Low)", "Claude Sonnet 5.5 (Medium)"]);
+  assert.equal(grouped.length, 2);
+  assert.equal(grouped[0].variants[0].effort, "low");
+  assert.equal(grouped[0].variants[1].effort, "high");
+
+  // syncModels purges ghost models, refreshes 24h cache, and respects sessionId
+  const syncRes = await store.syncModels(["Claude Opus 5.5 (High)", "Claude Sonnet 5.5 (High)"], "conv-1");
+  assert.equal(syncRes.claudeModels.includes("Claude Haiku 4.5"), false);
+  assert.equal(syncRes.snapshot.activeSessionId, "conv-1");
+  assert.equal(syncRes.snapshot.config.nativeModelsCacheFresh, true);
+
+  // Blind brief 4-section template validator + secret redactor + reset hint
+  assert.deepEqual(validateBlindBrief("[目标]a\n[硬约束]b\n[实测事实]c\n[待解问题]d").missing, []);
+  assert.deepEqual(validateBlindBrief("[目标]a\n[硬约束]b").missing, ["实测事实", "待解问题"]);
+  const redacted = redactSecretText("Bearer sk-abc1234567890 ?key=AIzaSy12345678901234567890 myKeyXYZ", "myKeyXYZ");
+  assert.equal(redacted.includes("sk-abc1234567890"), false);
+  assert.equal(redacted.includes("AIzaSy12345678901234567890"), false);
+  assert.equal(redacted.includes("myKeyXYZ"), false);
+  assert.equal(computeResetHint({ topicSummary: "A", roundCount: 2, epoch: 1, resetRequested: false }, "B").needed, true);
+  assert.equal(computeResetHint({ topicSummary: "A", roundCount: 6, epoch: 2, resetRequested: false }).needed, true);
+  assert.equal(computeResetHint({ topicSummary: "A", roundCount: 6, epoch: 2, resetHintDismissedEpoch: 2, resetRequested: false }).needed, false);
+
+  // Model matching & anti-spoofing
+  const m1 = resolveClaudeModel("Opus 5.5 High", ["Gemini 4 Pro", "Claude Opus 5.5 (High)", "Claude Sonnet 4.5"]);
+  assert.equal(m1.matched, "Claude Opus 5.5 (High)");
+  assert.equal(m1.claudeModels.length, 2);
+
+  const m2 = resolveClaudeModel("opus5.5high", ["Gemini 4 Flash", "claude-opus-5-5-high"]);
+  assert.equal(m2.matched, "claude-opus-5-5-high");
+
+  const mMissing = resolveClaudeModel("Opus 5.5 High", ["Gemini 4 Carbon (High)", "Gemini 4 Flash"]);
+  assert.equal(mMissing.matched, null);
+
+  const mNonClaude = resolveClaudeModel("Gemini 4 Pro", ["Gemini 4 Pro", "Claude Opus 5.5 (High)"]);
+  assert.equal(mNonClaude.matched, null);
+
+  // Rules mirror sync across guided -> off -> auto
+  await store.setConfig({ mode: "off", selectedModel: "Claude Sonnet 4.5", uiDensity: "detailed" });
+  let rulesText = await fs.readFile(path.join(pluginRoot, "rules", "AGENTS.md"), "utf8");
+  assert.ok(rulesText.includes("档位=关闭 (off)"));
+  assert.ok(rulesText.includes("默认模型=Claude Sonnet 4.5"));
+
+  await store.setConfig({ mode: "auto" });
+  rulesText = await fs.readFile(path.join(pluginRoot, "rules", "AGENTS.md"), "utf8");
+  assert.ok(rulesText.includes("档位=自动 (auto)"));
+
+  // Brief length lock
+  const tooLong = await store.beginSession({
+    sessionId: "conv-1",
+    topicSummary: "架构设计",
+    strategy: "blind_first",
+    modelUsed: "Claude Sonnet 4.5",
+    workerName: "claude-1",
+    brief: "a".repeat(1801),
+  });
+  assert.equal(tooLong.ok, false);
+  assert.equal(tooLong.code, "BRIEF_TOO_LONG");
+
+  // FSM transitions: IDLE -> AWAITING_APPROVAL -> DEBATING -> PAUSING -> SLEEPING
+  const awaitRes = await store.awaitApproval({
+    sessionId: "conv-1",
+    topicSummary: "插件架构评估",
+    strategy: "blind_first",
+    modelUsed: "Claude Sonnet 4.5",
+    brief: "目标：设计插件。",
+  });
+  assert.equal(awaitRes.snapshot.session.phase, "AWAITING_APPROVAL");
+  const e1 = awaitRes.snapshot.session.epoch;
+
+  const beginRes = await store.beginSession({
+    sessionId: "conv-1",
+    topicSummary: "插件架构评估",
+    strategy: "blind_first",
+    modelUsed: "Claude Sonnet 4.5",
+    workerName: "claude-1",
+    brief: "目标：设计低耗 Claude 会诊插件。",
+  });
+  assert.equal(beginRes.ok, true);
+  assert.equal(beginRes.snapshot.session.phase, "DEBATING");
+  assert.ok(beginRes.snapshot.session.epoch > e1);
+  assert.ok(Array.isArray(beginRes.blindBriefMissing) && beginRes.blindBriefMissing.length === 4);
+
+  // Pure external seat must not stamp fake claude-advisor workerName
+  await store.saveExternalProvider({ id: "only-ext", label: "ExtOnly", protocol: "openai", baseUrl: "http://127.0.0.1:9999", modelId: "m1" });
+  const extBegin = await store.beginSession({
+    sessionId: "conv-ext-only",
+    topicSummary: "纯外部席位",
+    strategy: "blind_first",
+    activeSeats: ["ext:only-ext"],
+    brief: "[目标]a [硬约束]b [实测事实]c [待解问题]d",
+  });
+  assert.equal(extBegin.ok, true);
+  assert.equal(extBegin.snapshot.session.workerName, "");
+  assert.deepEqual(extBegin.blindBriefMissing, []);
+  await store.deleteExternalProvider("only-ext");
+
+  const interjectRes = await store.controlSession({
+    sessionId: "conv-1",
+    control: "interject",
+    text: "必须兼容 Windows",
+  });
+  assert.equal(interjectRes.ok, true);
+  assert.deepEqual(interjectRes.snapshot.session.pendingUserInterjection, ["必须兼容 Windows"]);
+
+  const claudeRound = await store.appendRound({
+    sessionId: "conv-1",
+    actor: "claude",
+    kind: "critique",
+    content: "建议拆分状态机与传输层。[CONSENSUS]",
+  });
+  assert.equal(claudeRound.ok, true);
+  assert.deepEqual(claudeRound.pendingUserInterjection, ["必须兼容 Windows"]);
+
+  const pauseRes = await store.controlSession({ sessionId: "conv-1", control: "pause" });
+  assert.equal(pauseRes.snapshot.session.phase, "PAUSING");
+  assert.equal(pauseRes.snapshot.session.pauseRequested, true);
+
+  const conclRes = await store.concludeSession({
+    sessionId: "conv-1",
+    summary: "采用分层架构",
+    blindSpots: ["注意 Windows 路径大小写"],
+    pendingDecisions: [],
+  });
+  assert.equal(conclRes.snapshot.session.phase, "SLEEPING");
+  assert.ok(conclRes.snapshot.session.conclusion.consensusMarkdown.includes("采用分层架构"));
+
+  // Multi-session isolation
+  const conv2 = store.getSnapshot("conv-2");
+  assert.equal(conv2.session.phase, "IDLE");
+  assert.equal(conv2.session.rounds.length, 0);
+  assert.equal(conv2.config.selectedModel, "Claude Sonnet 4.5");
+
+  // Reset marks resetRequested when workerName existed
+  const resetRes = await store.controlSession({ sessionId: "conv-1", control: "reset" });
+  assert.equal(resetRes.snapshot.session.phase, "IDLE");
+  assert.equal(resetRes.snapshot.session.resetRequested, true);
+  assert.equal(resetRes.snapshot.session.workerName, "claude-1");
+
+  // Cross-process hot-reload between two store instances sharing state.json
+  const storeB = createStoreFromEntry({ dataDir, pluginRoot });
+  assert.equal(storeB.getSnapshot("conv-1").config.mode, "auto");
+  await store.setConfig({ mode: "guided", selectedModel: "Claude Opus 5.5 (High)" });
+  await store.appendRound({ sessionId: "conv-2", actor: "gemini", kind: "blind_brief", content: "跨进程同步测试" });
+  const snapB = storeB.getSnapshot("conv-2");
+  assert.equal(snapB.config.mode, "guided");
+  assert.equal(snapB.config.selectedModel, "Claude Opus 5.5 (High)");
+  assert.equal(snapB.session.rounds.length, 1);
+
+  // Switching mode=off during DEBATING sets pauseRequested & abortedByOff
+  await store.beginSession({
+    sessionId: "conv-switch",
+    topicSummary: "切换测试",
+    strategy: "blind_first",
+    modelUsed: "Claude Opus 5.5 (High)",
+    workerName: "council-opus",
+    brief: "测试切换 off",
+  });
+  const offRes = await store.setConfig({ mode: "off", sessionId: "conv-switch" });
+  assert.equal(offRes.snapshot.session.pauseRequested, true);
+  const roundAfterOff = await store.appendRound({
+    sessionId: "conv-switch",
+    actor: "claude",
+    content: "测试回复",
+  });
+  assert.equal(roundAfterOff.abortedByOff, true);
+
+  // Switching seats while SLEEPING sets resetRequested
+  await store.setConfig({ mode: "guided", sessionId: "conv-switch" });
+  await store.concludeSession({ sessionId: "conv-switch", summary: "ok" });
+  const swModelRes = await store.setConfig({ selectedModel: "Claude Sonnet 5.5 (High)", sessionId: "conv-switch" });
+  assert.equal(swModelRes.snapshot.session.resetRequested, true);
+}
+
+async function runExternalAndBypassTests(tempRoot) {
+  const dataDir = path.join(tempRoot, "ext-data");
+  const dispatcher = createCouncilDispatcher({ dataDir });
+  const mockServer = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", () => {
+      if (req.url.includes("/v1/models")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ data: [{ id: "deepseek-reasoner" }, { id: "kimi-k2-thinking" }] }));
+        return;
+      }
+      if (req.url.includes("/v1/messages")) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ content: [{ type: "text", text: "Anthropic mock ok [CONSENSUS]" }], usage: { input_tokens: 12, output_tokens: 8 } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "OpenAI mock ok [CONSENSUS]" } }], usage: { prompt_tokens: 10, completion_tokens: 6, total_tokens: 16 } }));
+    });
+  });
+  await new Promise((r) => mockServer.listen(0, "127.0.0.1", r));
+  try {
+    const port = mockServer.address().port;
+    const base = `http://127.0.0.1:${port}`;
+    const r1 = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 10, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-oai", label: "DeepSeek-Mock", protocol: "openai", baseUrl: base, modelId: "ds-r1", apiKey: "sk-secret-openai-9999" } },
+    });
+    assert.equal(r1.result.isError, undefined);
+    const r2 = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 11, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "save", id: "p-ant", label: "Anthropic-Mock", protocol: "anthropic", baseUrl: base, modelId: "claude-ext", apiKey: "sk-ant-secret-8888" } },
+    });
+    assert.equal(r2.result.isError, undefined);
+
+    // Ensure API keys never leak into state.json or snapshot
+    const stateRaw = await fs.readFile(path.join(dataDir, "state.json"), "utf8");
+    const secRaw = await fs.readFile(path.join(dataDir, "secrets.json"), "utf8");
+    assert.equal(stateRaw.includes("sk-secret-openai-9999"), false);
+    assert.equal(secRaw.includes("sk-secret-openai-9999"), true);
+    assert.equal(r2.result.structuredContent.config.externalProviders[0].hasKey, true);
+
+    // Concurrent external roundtable call
+    const callRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 12, method: "tools/call",
+      params: { name: "council_panel", arguments: { op: "call_external", sessionId: "ext-s1", seatIds: ["ext:p-oai", "ext:p-ant"], prompt: "评审方案" } },
+    });
+    assert.equal(callRes.result.isError, undefined);
+    assert.ok(callRes.result.content[0].text.includes("OpenAI mock ok"));
+    assert.ok(callRes.result.content[0].text.includes("Anthropic mock ok"));
+    assert.equal(callRes.result.structuredContent.session.externalReplies, 2);
+
+    // Item 3: built-in presets include DeepSeek, Kimi/Moonshot, OpenCode, Ollama
+    const presetIds = callRes.result.structuredContent.config.providerPresets.map((p) => p.id);
+    for (const id of ["deepseek", "moonshot", "opencode", "ollama", "openrouter", "siliconflow"]) {
+      assert.ok(presetIds.includes(id), `Missing built-in preset: ${id}`);
+    }
+
+    // Item 3: /models auto-fetch + persist availableModels + quick switch_model
+    const fetRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 13, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "fetch_models", id: "p-oai", protocol: "openai", baseUrl: base, apiKey: "sk-test" } },
+    });
+    assert.equal(fetRes.result.isError, undefined);
+    assert.deepEqual(fetRes.result.structuredContent.fetchedModels, ["deepseek-reasoner", "kimi-k2-thinking"]);
+    const savedOai = fetRes.result.structuredContent.config.externalProviders.find((p) => p.id === "p-oai");
+    assert.ok(savedOai.availableModels.includes("kimi-k2-thinking"), "Fetched models must persist on provider");
+    const swRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 15, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "switch_model", id: "p-oai", modelId: "kimi-k2-thinking" } },
+    });
+    assert.equal(swRes.result.structuredContent.config.externalProviders.find((p) => p.id === "p-oai").modelId, "kimi-k2-thinking");
+
+    // Item 3: Magpie-style JSON plugin import
+    const impRes = await dispatcher.handleMessage({
+      jsonrpc: "2.0", id: 14, method: "tools/call",
+      params: { name: "app_manage_provider", arguments: { action: "import_plugin", pluginJson: JSON.stringify([{ id: "my-relay", name: "MyRelay", protocol: "openai", baseUrl: base, models: ["relay-r1"] }]) } },
+    });
+    assert.equal(impRes.result.isError, undefined);
+    assert.ok(impRes.result.structuredContent.config.providerPresets.some((p) => p.id === "my-relay" && p.source === "plugin"));
+  } finally {
+    mockServer.close();
+  }
+
+  // Optional external advisor-guard hook smoke check when user configures one locally
+  const customGuardPath = process.env.AGY_COUNCIL_GUARD_MODULE || "";
+  if (customGuardPath && fsSync.existsSync(customGuardPath)) {
+    const { isClaudeOrCouncilRequest } = await import(`file:///${customGuardPath.replace(/\\/g, "/")}`);
+    assert.equal(isClaudeOrCouncilRequest({ model: "claude-opus-5-5-high" }).bypass, true);
+  }
+}
+
+async function runOverlayVmClickTest(code) {
+  const created = new Map();
+  const invoked = [];
+  const parseAttrs = (raw) => {
+    const dataset = {};
+    const attrRe = /data-([a-z0-9-]+)="([^"]*)"/gi;
+    let m;
+    while ((m = attrRe.exec(raw)) !== null) {
+      const camel = m[1].replace(/-([a-z])/g, (_, c) => c.toUpperCase());
+      dataset[camel] = m[2];
+    }
+    return dataset;
+  };
+  const makeEl = (tag) => {
+    const el = {
+      tagName: String(tag || "DIV").toUpperCase(),
+      id: "",
+      children: [],
+      style: {},
+      className: "",
+      textContent: "",
+      isConnected: true,
+      shadowRoot: null,
+      parentElement: null,
+      _inner: "",
+      _srIds: null,
+      dataset: {},
+      value: "",
+      disabled: false,
+      focus() {},
+      click() { if (typeof el.onclick === "function") el.onclick({ stopPropagation() {}, target: el }); },
+      closest(sel) {
+        if (sel === "button[data-fam-toggle]" && el.dataset.famToggle) return el;
+        if (sel === "button[data-fam-eff]" && el.dataset.famEff) return el;
+        if (sel === "button[data-mod]" && el.dataset.mod) return el;
+        if (sel === "button[data-c]" && el.dataset.c) return el;
+        return null;
+      },
+      getBoundingClientRect() { return { top: 600, left: 200, right: 700, width: 392, height: 340 }; },
+      appendChild(child) { child.parentElement = el; el.children.push(child); if (child.id) created.set(child.id, child); return child; },
+      remove() { el.isConnected = false; if (el.id) created.delete(el.id); },
+      contains(target) { return target === el; },
+      querySelector(sel) {
+        if (sel === ".pill" && el._pill) return el._pill;
+        if (sel === ".win") return el._srIds ? el._srIds.get("d-win") || null : null;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === "button" && el._inner) {
+          const out = [];
+          const btnRe = /<button\b([^>]*)>/gi;
+          let m;
+          while ((m = btnRe.exec(el._inner)) !== null) {
+            const b = makeEl("BUTTON");
+            b.dataset = parseAttrs(m[1]);
+            out.push(b);
+          }
+          return out;
+        }
+        return [];
+      },
+      attachShadow() {
+        const sr = {
+          activeElement: null,
+          _inner: "",
+          _ids: new Map(),
+          get innerHTML() { return sr._inner; },
+          set innerHTML(v) {
+            sr._inner = String(v);
+            sr._pill = sr._inner.includes('class="pill"') ? makeEl("BUTTON") : null;
+            sr._ids = new Map();
+            const idRe = /id="([^"]+)"/g;
+            let m;
+            while ((m = idRe.exec(sr._inner)) !== null) {
+              const child = makeEl("DIV");
+              child.id = m[1];
+              child._srIds = sr._ids;
+              sr._ids.set(m[1], child);
+            }
+          },
+          querySelector(sel) {
+            if (sel === ".pill") return sr._pill;
+            if (sel === ".win") return sr._ids.get("d-win") || null;
+            return null;
+          },
+          getElementById(id) { return sr._ids ? sr._ids.get(id) || null : null; },
+        };
+        el.shadowRoot = sr;
+        return sr;
+      },
+    };
+    Object.defineProperty(el, "innerHTML", {
+      get() { return el._inner; },
+      set(v) { el._inner = String(v); },
+    });
+    return el;
+  };
+  const footer = makeEl("DIV");
+  const composer = makeEl("DIV");
+  const docEl = makeEl("HTML");
+  docEl.classList = { contains: () => true };
+  docEl.getAttribute = () => "dark";
+  const sandbox = {
+    globalThis: {},
+    console,
+    setTimeout,
+    clearTimeout,
+    requestAnimationFrame: (fn) => fn(),
+    MutationObserver: class { observe() {} disconnect() {} },
+    getComputedStyle: () => ({ backgroundColor: "rgb(19, 23, 34)" }),
+    window: { location: { href: "vscode://app/661b7552-f08d-4c3f-999a-c1ea31eca9ff" }, innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {} },
+    document: {
+      documentElement: docEl,
+      body: makeEl("BODY"),
+      createElement: (t) => makeEl(t),
+      getElementById: (id) => created.get(id) || null,
+      querySelectorAll: (sel) => (sel.includes("agy-composer-footer") ? [footer] : [composer]),
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  };
+  sandbox.globalThis = sandbox;
+  sandbox.globalThis.__agyCouncilInvoke = (raw) => { invoked.push(JSON.parse(raw)); };
+  const res = vm.runInNewContext(code, sandbox);
+  assert.equal(res, "installed");
+  const btn = created.get("agy-council-dock-btn");
+  assert.ok(btn && btn.shadowRoot, "Dock button must mount in mock footer");
+  const pill = btn.shadowRoot.querySelector(".pill");
+  assert.ok(pill && typeof pill.onclick === "function", "Dock pill must bind onclick");
+  pill.onclick({ stopPropagation() {} });
+  const drawer = created.get("agy-council-dock-drawer");
+  assert.ok(drawer && drawer.shadowRoot, "Clicking pill must open dock drawer");
+  const win1 = drawer.shadowRoot.getElementById("d-win");
+  assert.ok(win1, "Persistent .win shell must exist");
+  assert.equal(win1.style.top, "auto", "Drawer must anchor by bottom instead of jumping top");
+  assert.equal(win1.style.maxHeight, "76vh", "Drawer maxHeight must stay fixed during move/drag");
+  assert.ok(String(win1.style.bottom).endsWith("px"), "Drawer must set bottom position");
+  assert.equal(drawer.shadowRoot.innerHTML.includes("顾问面板渲染异常"), false, "Drawer must render cleanly without runtime error");
+
+  for (const uiDensity of ["compact", "standard", "detailed"]) {
+    sandbox.globalThis.__agyCouncilDock.updateState({
+      config: { mode: "guided", cadence: "step_manual", maxAutoRounds: 6, selectedModel: "Claude Opus 5.5 (High)", selectedSeats: ["native:Claude Opus 5.5 (High)"], uiDensity, briefCharLimit: 1800, knownClaudeModels: ["Claude Opus 5.5 (High)", "Claude Opus 5.5 (Low)", "Claude Sonnet 5.5 (High)"], externalProviders: [], bypassArmorForAdvisor: true },
+      session: { phase: "ROUND_PAUSED", roundCount: 2, claudeReplies: 1, externalReplies: 0, totalChars: 100, estClaudeTokens: 50, estExternalTokens: 0, rounds: [], conclusion: {} },
+    });
+    assert.equal(drawer.shadowRoot.getElementById("d-win"), win1, `Density ${uiDensity} must preserve persistent .win shell`);
+  }
+  sandbox.globalThis.__agyCouncilDock.updateState({
+    config: { mode: "guided", cadence: "auto_consensus", maxAutoRounds: 6, selectedModel: "Claude Opus 5.5 (High)", selectedSeats: ["native:Claude Opus 5.5 (High)"], uiDensity: "standard", briefCharLimit: 1800, knownClaudeModels: ["Claude Opus 5.5 (High)", "Claude Opus 5.5 (Low)", "Claude Sonnet 5.5 (High)"], externalProviders: [], bypassArmorForAdvisor: true },
+    session: { phase: "IDLE", roundCount: 0, claudeReplies: 0, externalReplies: 0, totalChars: 0, estClaudeTokens: 0, estExternalTokens: 0, rounds: [], conclusion: {} },
+  });
+
+  // Split-pill Item 2: left click toggles Sonnet on without opening effort accordion
+  const seatsEl = drawer.shadowRoot.getElementById("d-seats");
+  const effFold = drawer.shadowRoot.getElementById("d-eff-fold");
+  assert.ok(seatsEl.innerHTML.includes("s-chip") && seatsEl.innerHTML.includes("c-main") && seatsEl.innerHTML.includes("c-sub"));
+  const sonToggle = makeEl("BUTTON");
+  sonToggle.dataset = { famToggle: "Claude Sonnet 5.5", def: "Claude Sonnet 5.5 (High)" };
+  seatsEl.onclick({ target: sonToggle });
+  assert.equal(effFold.className, "fold", "Left click toggle must NOT open effort accordion");
+  assert.deepEqual(invoked[invoked.length - 1].selectedSeats, ["native:Claude Opus 5.5 (High)", "native:Claude Sonnet 5.5 (High)"]);
+
+  // Left click again removes Sonnet directly
+  seatsEl.onclick({ target: sonToggle });
+  assert.deepEqual(invoked[invoked.length - 1].selectedSeats, ["native:Claude Opus 5.5 (High)"]);
+
+  // Left click on last remaining seat guards >= 1 seat
+  const opusToggle = makeEl("BUTTON");
+  opusToggle.dataset = { famToggle: "Claude Opus 5.5", def: "Claude Opus 5.5 (High)" };
+  seatsEl.onclick({ target: opusToggle });
+  assert.ok(drawer.shadowRoot.getElementById("d-toast").textContent.includes("至少保留 1 个"));
+
+  // Right click opens effort accordion smoothly, choosing Low updates seat & collapses fold
+  const opusEffBtn = makeEl("BUTTON");
+  opusEffBtn.dataset = { famEff: "Claude Opus 5.5" };
+  seatsEl.onclick({ target: opusEffBtn });
+  assert.equal(effFold.className, "fold open", "Right click must open effort accordion");
+  const lowBtn = makeEl("BUTTON");
+  lowBtn.dataset = { mod: "Claude Opus 5.5 (Low)" };
+  drawer.shadowRoot.getElementById("d-eff-in").onclick({ target: lowBtn });
+  assert.equal(effFold.className, "fold", "Choosing effort must collapse effort accordion");
+  assert.deepEqual(invoked[invoked.length - 1].selectedSeats, ["native:Claude Opus 5.5 (Low)"]);
+
+  // Provider accordion toggle
+  const ptgl = drawer.shadowRoot.getElementById("d-ptgl");
+  const provFold = drawer.shadowRoot.getElementById("d-prov-fold");
+  assert.equal(provFold.className, "fold");
+  ptgl.onclick();
+  assert.equal(provFold.className, "fold open", "Clicking + API 模型 must open provider accordion");
+  ptgl.onclick();
+  assert.equal(provFold.className, "fold", "Clicking + API 模型 again must collapse provider accordion");
+  assert.ok(typeof drawer.shadowRoot.getElementById("p-sav")?.onclick === "function", "p-sav handler must be bound");
+  assert.ok(typeof drawer.shadowRoot.getElementById("p-tst")?.onclick === "function", "p-tst handler must be bound");
+  assert.ok(typeof drawer.shadowRoot.getElementById("p-fet")?.onclick === "function", "p-fet handler must be bound");
+  assert.ok(drawer.shadowRoot.getElementById("p-m-pick"), "Real <select id='p-m-pick'> dropdown must exist");
+  assert.ok(typeof drawer.shadowRoot.getElementById("p-imp-btn")?.onclick === "function", "p-imp-btn handler must be bound");
+
+  // Item 4: cadence toggle optimistically updates & sends cadence to sidecar
+  const cadEl = drawer.shadowRoot.getElementById("d-cad");
+  const manualBtn = makeEl("BUTTON");
+  manualBtn.dataset = { c: "step_manual" };
+  cadEl.onclick({ target: manualBtn });
+  assert.equal(invoked[invoked.length - 1].cadence, "step_manual");
+  assert.ok(drawer.shadowRoot.getElementById("d-hdr"), "Item 5: drag handle header #d-hdr must exist");
+  assert.ok(drawer.shadowRoot.getElementById("d-brf-seg"), "1800/3000 brief limit toggle must exist");
+  assert.ok(drawer.shadowRoot.getElementById("d-rst-hint"), "Cross-topic reset hint bar must exist");
+  assert.equal(drawer.shadowRoot.innerHTML.includes("Claude 顾问"), false, "Renamed overlay must not contain old Claude 顾问 label");
+  assert.ok(drawer.shadowRoot.innerHTML.includes("圆桌顾问"), "Overlay must display 圆桌顾问");
+
+  // Static check that sidecars/dock/server.mjs forwards cadence & maxAutoRounds
+  const serverSrc = fsSync.readFileSync(path.join(REPO_ROOT, "sidecars", "dock", "server.mjs"), "utf8");
+  assert.ok(serverSrc.includes("cadence: msg.cadence"), "dock server must forward cadence");
+  assert.ok(serverSrc.includes("maxAutoRounds: msg.maxAutoRounds"), "dock server must forward maxAutoRounds");
+}
+
+async function runDockSidecarUnitTests() {
+  const { code, hash } = buildOverlayRuntimeCode({ ownerId: 12345 });
+  assert.ok(hash.length === 12);
+  new Function(code);
+  await runOverlayVmClickTest(code);
+  assert.ok(code.includes("agy-council-dock-btn"));
+  assert.ok(code.includes("agy-council-dock-drawer"));
+  assert.equal(/\bswarm\b/i.test(code), false, "Overlay must not contain swarm jargon");
+  assert.equal(/agy-beautify|contextPct/i.test(code), false, "Overlay must not collide with agy-beautify");
+  assert.equal(extractConvIdFromUrl("vscode-webview://app/661b7552-f08d-4c3f-999a-c1ea31eca9ff"), "661b7552-f08d-4c3f-999a-c1ea31eca9ff");
+
+  const winPaths = resolveDevToolsPortCandidates({ platform: "win32", env: { APPDATA: "C:\\AppData" }, home: "C:\\Users\\u" });
+  assert.ok(winPaths.some((p) => p.endsWith("DevToolsActivePort")));
+
+  const mockPages = [
+    { id: "p1", type: "page", url: "http://127.0.0.1:5000/app", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/p1" },
+    { id: "p2", type: "page", url: "devtools://devtools/bundled/inspector.html", webSocketDebuggerUrl: "ws://127.0.0.1:9222/devtools/page/p2" },
+    { id: "p3", type: "page", url: "http://127.0.0.1:5000/app", webSocketDebuggerUrl: "ws://evil.example.com:9222/devtools/page/p3" },
+  ];
+  const filtered = filterLoopbackPageTargets(mockPages, 9222);
+  assert.equal(filtered.length, 1);
+  assert.equal(filtered[0].id, "p1");
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/json/list") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(mockPages));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const port = server.address().port;
+    const body = await new Promise((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port, path: "/json/list" }, (res) => {
+        let d = "";
+        res.on("data", (c) => (d += c));
+        res.on("end", () => resolve(JSON.parse(d)));
+      }).on("error", reject);
+    });
+    const matched = filterLoopbackPageTargets(
+      body.map((x) => ({ ...x, webSocketDebuggerUrl: x.webSocketDebuggerUrl.replace("9222", String(port)) })),
+      port
+    );
+    assert.equal(matched.length, 1);
+  } finally {
+    server.close();
+  }
+}
+
+function encodeContentLength(obj) {
+  const body = JSON.stringify(obj);
+  const len = Buffer.byteLength(body, "utf8");
+  return `Content-Length: ${len}\r\n\r\n${body}`;
+}
+
+async function runMcpFramingTests(tempRoot) {
+  const entry = path.join(REPO_ROOT, "dist", "mcp-server.mjs");
+  const dataDir = path.join(tempRoot, "mcp-data");
+  const env = { ...process.env };
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+
+  // 1. NDJSON framing test
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [entry, `--data-dir=${dataDir}`], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let buf = "";
+    const replies = new Map();
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("NDJSON test timed out"));
+    }, 6000);
+
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString("utf8");
+      const lines = buf.split(/\r?\n/);
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const msg = JSON.parse(line);
+        if (msg.id !== undefined) replies.set(msg.id, msg);
+      }
+      if (replies.size >= 5) {
+        clearTimeout(timer);
+        try {
+          assert.equal(replies.get(1).result.serverInfo.name, "agy-council");
+          const tools = replies.get(2).result.tools;
+          assert.equal(tools.length, 5);
+          const entrypoints = tools[0]._meta["com.google.antigravity/ui"].entrypoints;
+          assert.equal(entrypoints.length, 2);
+          assert.equal(entrypoints[0].type, "aux_pane");
+          assert.equal(entrypoints[1].type, "global");
+          const repoMcpCfg = JSON.parse(
+            fsSync.readFileSync(path.join(REPO_ROOT, "mcp_config.json"), "utf8")
+          );
+          assert.equal(repoMcpCfg.mcpServers.council.tools.council_panel.eager, true);
+          assert.equal(replies.get(3).result.resources[0].mimeType, "text/html;profile=mcp-app");
+          const html = replies.get(4).result.contents[0].text;
+          assert.ok(html.includes("ui/initialize") && html.includes("2026-01-26"));
+          assert.equal(replies.get(5).result.structuredContent.config.mode, "guided");
+          child.kill();
+          resolve();
+        } catch (err) {
+          child.kill();
+          reject(err);
+        }
+      }
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    const send = (o) => child.stdin.write(`${JSON.stringify(o)}\n`);
+    send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26" } });
+    send({ jsonrpc: "2.0", method: "notifications/initialized", params: {} });
+    send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    send({ jsonrpc: "2.0", id: 3, method: "resources/list", params: {} });
+    send({ jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "ui://agy-council/panel.html" } });
+    send({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "council_panel", arguments: {} } });
+  });
+
+  // 2. Content-Length framing test
+  await new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [entry, `--data-dir=${dataDir}`], {
+      env,
+      stdio: ["pipe", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let raw = Buffer.alloc(0);
+    const replies = new Map();
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("Content-Length test timed out"));
+    }, 6000);
+
+    child.stdout.on("data", (chunk) => {
+      raw = Buffer.concat([raw, chunk]);
+      while (raw.length > 0) {
+        const str = raw.toString("latin1");
+        const sep = /\r\n\r\n/.exec(str);
+        if (!sep) break;
+        const m = /^Content-Length:\s*(\d+)/im.exec(str.slice(0, sep.index));
+        assert.ok(m, "Expected Content-Length header in reply");
+        const len = Number(m[1]);
+        const start = sep.index + sep[0].length;
+        if (raw.length < start + len) break;
+        const msg = JSON.parse(raw.subarray(start, start + len).toString("utf8"));
+        raw = raw.subarray(start + len);
+        if (msg.id !== undefined) replies.set(msg.id, msg);
+      }
+      if (replies.size >= 3) {
+        clearTimeout(timer);
+        try {
+          assert.equal(replies.get(1).result.serverInfo.name, "agy-council");
+          assert.equal(replies.get(2).result.structuredContent.config.mode, "auto");
+          assert.equal(replies.get(3).result.structuredContent.session.phase, "IDLE");
+          child.kill();
+          resolve();
+        } catch (err) {
+          child.kill();
+          reject(err);
+        }
+      }
+    });
+
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+
+    child.stdin.write(
+      encodeContentLength({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-03-26" },
+      })
+    );
+    child.stdin.write(
+      encodeContentLength({
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "app_set_config", arguments: { mode: "auto" } },
+      })
+    );
+    child.stdin.write(
+      encodeContentLength({
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "app_get_state", arguments: {} },
+      })
+    );
+  });
+}
+
+async function main() {
+  const home = os.homedir();
+  const realConfigDir = path.join(home, ".gemini", "config");
+  const beforeSnap = await snapshotDir(realConfigDir);
+
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "agy-council-test-"));
+  try {
+    await runStaticHygieneChecks();
+    await runStoreUnitTests(tempRoot);
+    await runExternalAndBypassTests(tempRoot);
+    await runDockSidecarUnitTests();
+    await runMcpFramingTests(tempRoot);
+  } finally {
+    await fs.rm(tempRoot, { recursive: true, force: true }).catch(() => {});
+  }
+
+  const afterSnap = await snapshotDir(realConfigDir);
+  assert.deepEqual(
+    afterSnap,
+    beforeSnap,
+    `Isolation breach: ${realConfigDir} changed during isolated tests`
+  );
+
+  console.log("ALL TESTS PASSED");
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

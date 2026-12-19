@@ -1,0 +1,160 @@
+# ✦ agy-roundtable-dock（圆桌顾问）
+
+**面向 Google Antigravity 2.0 的零依赖多模型圆桌顾问插件 · 悬浮底栏 Dock + 右侧边栏双端会诊室**
+
+**简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
+
+[![Version: v0.3.0](https://img.shields.io/badge/version-v0.3.0-60a5fa.svg)](plugin.json)
+[![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#一键安装)
+[![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
+
+> 在主会话不切换模型、不反复搬运上下文的前提下，按需唤起**完全空白、零工具权限**的原生 Claude 顾问与外部 API 多模型（如 DeepSeek、Kimi、OpenRouter、Ollama 等）并发盲审与收敛互辩，最终直接输出共识方案与盲区清单。
+
+*说明：GitHub 仓库名为 **`agy-roundtable-dock`**，插件内部 ID 保持为 `agy-council`（兼容既有 `plugin_data/agy-council/` 数据目录与规则镜像）。*
+
+---
+
+## 核心亮点与特色
+
+### 1. 双端可视化呼出（底栏悬浮胶囊 + 右侧辅助栏）
+- **输入框底栏悬浮 Dock（推荐）**：通过本地回环 CDP 在主会话输入框底栏渲染 `✦ 圆桌 · 自动` 胶囊按钮，点击就地展开**可拖拽、位置记忆、平滑手风琴动画**的悬浮会诊抽屉；支持**极简 / 标准 / 完整**三档界面密度。
+- **右侧边栏 / 左侧全局入口**：完整实现 SEP-1865 MCP App 协议，在辅助栏和全局导航中与浮窗实时同步同一份状态。
+- **分体胶囊交互**：每个模型席位按钮左侧一键开启/关闭参会，右侧就地展开思考强度（`Low / Medium / High`）或外部模型快速切换托盘。
+
+### 2. 三档全局开关 + 两种推进节奏（0 token 秒切）
+- **关闭（`off`）**：全程静默，0 外部/Claude 消耗，日常对话零额外延迟。
+- **询问（`guided`，初次默认）**：命中高杠杆节点（新方案构思 / 架构选型 / 多文件改造前规划 / 疑难排查）先展示精简简报等你点头。
+- **自动（`auto`）**：自动并发拉起所选参会席位讨论并收敛至共识。
+- **推进模式**：支持 **自动多轮（辩至共识，默认上限 6 轮）** 与 **手动逐轮（逐轮拍板、可随时插话纠偏或一键收口）**。
+
+### 3. 去偏盲构与额度保护机制
+- **先盲构四栏硬模板（`blind_first`）**：强制校验 `[目标]` / `[硬约束]` / `[实测事实]` / `[待解问题]` 四个分段（缺栏提示补齐，不丢弃内容），首轮隐去主模型预设思路。
+- **红队挑刺模式（`red_team`）**：针对已有方案或故障排查，严格拆分客观事实与待审假设。
+- **零工具纯思考 + 反向点单补料**：顾问禁止扫仓库或执行命令，信息不足时输出 `[NEED_INFO]` 由主模型摘要补料。
+- **省额度组合护栏**：
+  - `1800 / 3000` 字简报上限两档快捷切换；
+  - 跨议题或累计轮次偏长时自动弹出「重开空白顾问」提醒（可忽略，绝不强清）；
+  - 24 小时原生 Claude 模型列表缓存，减少启动前置往返；
+  - 单向 `[CONSENSUS]` / `[NEED_USER_DECISION]` 硬终结，杜绝收尾客套轮；
+  - 外部 API 默认附加 `<= 500` 字精炼输出约束，推理模型（如 `deepseek-flash` / `reasoner` / `thinking`）自动省略不兼容的 `temperature` 参数。
+
+### 4. 丰富的外部 API 供应商生态
+- 内置 **15 个常用供应商预设**：DeepSeek、Kimi / Moonshot、OpenCode、OpenRouter、SiliconFlow 硅基流动、智谱 GLM、通义千问 DashScope、火山方舟 Doubao、xAI Grok、Groq、Ollama 本地、OpenAI、Anthropic、Google Gemini、自定义。
+- 支持 **JSON 插件导入**（对象 / 数组 / `{ providers: [...] }`），一键扩展供应商列表。
+- 支持 **`/models` 自动拉取** 并持久化到模型下拉列表与胶囊快切托盘。
+- 严格校对真实可用原生 Claude 模型列表，遇不可用或额度耗尽立即停手报错，绝不拿其他模型冒充。
+
+### 5. 本地安全与双进程一致性
+- **密钥隔离存储**：所有 API Key 仅保存在本机 `<dataDir>/secrets.json`（权限 `0600`），永不写入 `state.json`、永不下发到 UI 或模型上下文（仅展示脱敏掩码）。
+- **报错与响应防护**：Gemini 拉取模型改用 `x-goog-api-key` 请求头；响应体 `2 MB` 上限流式读取；错误回显先截断再正则脱敏 `Bearer` / `sk-` / `AIza` / `?key=`。
+- **双进程并发写安全**：MCP 服务端与 Dock sidecar 进程共享 `state.json`，采用 `mkdir` 原子锁目录 + 锁内重读 + 单调 `rev` CAS 乐观重放 + Windows `EPERM/EBUSY` 退避重试 + `.bak` 损坏兜底。
+- **渲染安全**：CDP 仅连接回环地址（`127.0.0.1 / localhost / ::1`），动态内容统一 HTML 转义，MCP App 消息校验 `event.source`。
+
+---
+
+## 工作流程
+
+```mermaid
+flowchart LR
+    U["主会话任务 / 点击底栏胶囊"] --> G{"三档开关检查"}
+    G -- "off" --> S["静默跳过（0 消耗）"]
+    G -- "guided / auto" --> B["生成简报（1800/3000 锁 + 四栏校验）"]
+    B --> P["并发调用（严格隔离上下文）"]
+    P --> N["原生 Claude 席位（零工具）"]
+    P --> E["外部 API 席位（<=500字精炼）"]
+    N --> R{"达成共识或需拍板?"}
+    E --> R
+    R -- "仍有分歧" --> M["自动多轮 / 手动逐轮 + 用户插话"]
+    M --> P
+    R -- "已收敛" --> C["输出共识纪要 + 盲区清单 + 待拍板项（休眠待命）"]
+```
+
+---
+
+## 一键安装
+
+零第三方依赖。优先使用系统 `node`（`>= 18`），未安装 Node 时自动复用本机 Antigravity 内核（`ELECTRON_RUN_AS_NODE=1`）。
+
+**Windows (PowerShell)：**
+```powershell
+git clone https://github.com/getep1275564148-ai/agy-roundtable-dock.git
+cd agy-roundtable-dock
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+**macOS / Linux：**
+```sh
+git clone https://github.com/getep1275564148-ai/agy-roundtable-dock.git
+cd agy-roundtable-dock
+sh ./install.sh
+```
+
+安装完成后可通过以下方式打开 **「圆桌顾问」**：
+1. **输入框底栏胶囊（推荐）**：点击对话输入框底栏的 **`✦ 圆桌 · 询问`** 胶囊按钮；
+2. **左侧主导航栏**：展开左侧栏（`Ctrl+B`）→ **「圆桌顾问」**；
+3. **对话右侧辅助栏**：点击右上角辅助栏 `+` 号 → **「圆桌顾问」**；
+4. **对话快捷口令**：输入 `/council` 或「打开圆桌顾问面板」。
+
+### 常用口令
+| 口令 | 说明 |
+| :--- | :--- |
+| `/council` | 打开面板或唤起会诊 |
+| `/council off` / `guided` / `auto` | 0 token 切换「关闭 / 询问 / 自动」 |
+| `/council model <模型名>` | 切换并记住默认原生 Claude 模型 |
+| `/council reset` | 结束休眠实例，下次以全新空白上下文重开 |
+
+---
+
+## 目录结构与测试
+
+```text
+agy-roundtable-dock/
+├── plugin.json                # Antigravity 插件清单
+├── mcp_config.json            # MCP stdio 启动配置
+├── rules/AGENTS.md            # 自动镜像状态的轻量调度规则
+├── skills/council/SKILL.md    # 七步圆桌会诊协议与去偏模板
+├── src/
+│   ├── council-helpers.mjs    # 分组/脱敏/四栏校验/跨阶段提示/纪要生成
+│   ├── state-io.mjs           # mkdir 原子锁、CAS 持久化与 .bak 兜底
+│   ├── state-store.mjs        # 会话状态机与 24h 模型列表缓存
+│   ├── secret-store.mjs       # 独立 secrets.json 隔离存取
+│   ├── provider-presets.mjs   # 15 个内置预设与 JSON 插件导入
+│   ├── external-client.mjs    # 零依赖 OpenAI/Anthropic/Gemini 客户端
+│   ├── mcp-handlers.mjs       # 工具 Schema 与并发外部调用编排
+│   ├── mcp-server.mjs         # NDJSON / Content-Length 双协议 MCP 服务端
+│   ├── panel-styles.mjs       # 侧栏样式、DOM 模板与纯辅助函数
+│   └── panel-html.mjs         # SEP-1865 MCP App 交互脚本
+├── sidecars/dock/
+│   ├── server.mjs             # 悬浮 Dock sidecar 与诊断日志
+│   ├── cdp-client.mjs         # 回环 CDP 注入客户端
+│   ├── overlay-styles.mjs     # Shadow DOM 样式与抽屉模板
+│   └── overlay-script.mjs     # 胶囊、手风琴、拖拽与乐观同步逻辑
+├── scripts/install.mjs        # 跨平台安装与冒烟检查
+└── test/run-tests.mjs         # 零依赖端到端单元与集成回归测试
+```
+
+运行本地全量测试（包含编码/行数 `<600` 门禁、状态机、锁与脱敏、Mock HTTP 外部并发、VM 浮窗交互及 MCP 双协议测试）：
+```sh
+node test/run-tests.mjs
+```
+
+---
+
+## v0.4 规划路线图
+- **模块瘦身**：进一步拆分 `panel-html.mjs` 与 `overlay-script.mjs`，保持所有源码文件轻盈易维护。
+- **结构化判定与去重门卫（`verdict-gate.mjs`）**：将 `[VERDICT: PASS]` 作为 `[CONSENSUS]` 严格末行别名，无未决 `[Blocker]` 才提前短路；`Blocker` 永不去重，仅同席位内重复 `Concern` 折叠展示。
+- **一键推理兼容探针（`provider-probe.mjs`）**：支持手动对单家外部供应商发送轻量流式探测，记录 `TTFT`、`TTFC`、SSE 支持、`reasoning_effort` 是否被拒绝以及 `reasoning_tokens` 上报情况。
+- **可选轻量零复述同意**：在绑定方案版本号与已核实边界的前提下，减少多轮修订的冗余文本。
+
+---
+
+## 生态致谢与许可
+
+本项目的部分思路受益于 Antigravity 与多模型协作社区的优秀开源实践，包括：
+- [karpathy/llm-council](https://github.com/karpathy/llm-council)（多模型圆桌互审概念启发）
+- [kdvlr/agy-council](https://github.com/kdvlr/agy-council)、[QUDAD-ENT/agy-roundtable](https://github.com/QUDAD-ENT/agy-roundtable)、[zzhiwen168/antigravity-pal-council](https://github.com/zzhiwen168/antigravity-pal-council)、[ryan-kel/agy-advisor](https://github.com/ryan-kel/agy-advisor) 等社区项目在去偏盲构、推理兼容探测、反噪声门卫等方面的公开经验。
+
+各项目定位与技术栈各有侧重，本项目专注于**零依赖、双端悬浮 Dock 交互与稀缺原生额度的轻量按需会诊**。
+
+采用 [MIT License](LICENSE) 开源。

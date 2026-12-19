@@ -1,0 +1,17 @@
+# Runtime data & secrets (never commit)
+state.json
+state.json.*
+secrets.json
+secrets.json.*
+advisor-guard.json
+provider-plugins.json
+dock-diag.log
+*.log
+*.bak
+*.tmp
+state.lock/
+
+# OS & editor
+.DS_Store
+Thumbs.db
+node_modules/

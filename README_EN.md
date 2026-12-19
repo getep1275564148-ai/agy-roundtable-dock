@@ -1,0 +1,121 @@
+# ✦ agy-roundtable-dock
+
+**A zero-dependency multi-model roundtable advisor plugin for Google Antigravity 2.0 — with a floating composer dock & native side-pane UI.**
+
+**[简体中文文档 (README.md) ←](README.md)** · **English**
+
+[![Version: v0.3.0](https://img.shields.io/badge/version-v0.3.0-60a5fa.svg)](plugin.json)
+[![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-94a3b8.svg)](#quick-install)
+[![License: MIT](https://img.shields.io/badge/license-MIT-slate.svg)](LICENSE)
+
+> Bring in **fresh, zero-tool, blank-context** native Claude advisors alongside external API models (DeepSeek, Kimi, OpenRouter, Ollama, etc.) directly inside your active Antigravity conversation—run blind-first design critiques and multi-model convergence without switching models or copy-pasting context.
+
+*Note: The GitHub repository is named **`agy-roundtable-dock`**, while the internal plugin ID remains `agy-council` for backward compatibility with existing `plugin_data/agy-council/` state and rules mirrors.*
+
+---
+
+## Highlights & Features
+
+### 1. Dual-Entry Visual UI (Floating Composer Dock + Side-Pane)
+- **Composer Footer Dock (Recommended)**: Injects a lightweight `✦ Roundtable · Auto` pill into the active composer footer over loopback CDP, opening a **draggable, position-persistent, smooth-accordion** floating drawer with **Compact / Standard / Detailed** density modes.
+- **Native Side-Pane & Global Entry**: Implements the SEP-1865 MCP App specification so the auxiliary pane and floating drawer share one synchronized state in real time.
+- **Split-Pill Seat Controls**: Click the left half of any model chip to toggle participation; click the right half to smoothly expand effort levels (`Low / Medium / High`) or an inline external model quick-switcher tray.
+
+### 2. Three Global Modes & Dual Cadence (0-Token Switching)
+- **`off`**: Fully silent, zero Claude/external calls, zero latency overhead on normal turns.
+- **`guided` (default)**: Surfaces a concise brief before high-leverage steps (new designs, architecture choices, multi-file plans, hard debugging) and waits for confirmation.
+- **`auto`**: Automatically convenes selected seats and converges in parallel.
+- **Cadence**: Switch between **Auto Multi-Round** (up to 6 rounds until consensus) and **Step-by-Step Manual** (pause between rounds, interject constraints, or finish on demand).
+
+### 3. Debiased Framing & Quota Guardrails
+- **4-Section `blind_first` Template**: Validates `[目标]` (Goal), `[硬约束]` (Constraints), `[实测事实]` (Verified Facts), and `[待解问题]` (Open Questions) to keep the coordinator's preset opinion out of round 1.
+- **`red_team` Mode**: Clearly separates verified facts from hypotheses when reviewing existing proposals or bugs.
+- **Zero-Tool Thinking & `[NEED_INFO]` Requests**: Advisors do not scan repos or execute commands; they ask for targeted missing facts instead.
+- **Token-Saving Controls**:
+  - One-click `1800 / 3000`-character brief lock toggle;
+  - Non-destructive reset-advisor hints on topic switches or long threads (dismissible);
+  - 24-hour native Claude model cache to cut pre-flight round-trips;
+  - Unidirectional `[CONSENSUS]` / `[NEED_USER_DECISION]` exit tags to avoid courtesy loops;
+  - Built-in `<= 500`-char conciseness constraint for external API advisors, automatically omitting incompatible `temperature` parameters for reasoning models (`deepseek-flash`, `reasoner`, `thinking`, `o1/o3/o4`).
+
+### 4. Extensible External API Provider Ecosystem
+- **15 Built-in Presets**: DeepSeek, Kimi / Moonshot, OpenCode, OpenRouter, SiliconFlow, Zhipu GLM, DashScope (Qwen), Volcengine (Doubao), xAI Grok, Groq, Ollama (local), OpenAI, Anthropic, Google Gemini, and Custom.
+- **JSON Provider Plugin Import**: Extend presets with single objects, arrays, or `{ providers: [...] }` manifests.
+- **`/models` Auto-Fetch & Persistence**: Pulls available model IDs straight into the form dropdown and chip quick-switch tray.
+- **Anti-Spoofing Native Check**: Matches only real available Claude models on the account and fails loudly instead of silently substituting another model.
+
+### 5. Local Security & Dual-Process Consistency
+- **Isolated Credential Store**: API keys live exclusively in `<dataDir>/secrets.json` (`0600`), never inside `state.json`, UI snapshots, or prompts (masked hints only).
+- **Hardened HTTP Client**: Uses `x-goog-api-key` headers for Gemini model discovery, enforces a `2 MB` streaming body cap, and truncates + redacts `Bearer` / `sk-` / `AIza` / `?key=` tokens from error messages.
+- **Cross-Process Lock & CAS**: Coordinates the MCP server and Dock sidecar over shared `state.json` using an atomic `mkdir` lock directory, lock-inside reload, monotonic `rev` CAS replay, Windows `EPERM/EBUSY` backoff retries, and `.bak` recovery.
+- **Renderer Safety**: Loopback-only CDP targeting (`127.0.0.1 / localhost / ::1`), HTML escaping on dynamic strings, and `event.source` verification for MCP App messages.
+
+---
+
+## Quick Install
+
+Zero external packages required. Uses system `node` (`>= 18`) when available, or automatically falls back to Antigravity's built-in runtime (`ELECTRON_RUN_AS_NODE=1`).
+
+**Windows (PowerShell):**
+```powershell
+git clone https://github.com/getep1275564148-ai/agy-roundtable-dock.git
+cd agy-roundtable-dock
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
+```
+
+**macOS / Linux:**
+```sh
+git clone https://github.com/getep1275564148-ai/agy-roundtable-dock.git
+cd agy-roundtable-dock
+sh ./install.sh
+```
+
+Open **圆桌顾问 (Roundtable Advisor)** via:
+1. The **`✦`** capsule pill inside the composer footer (recommended);
+2. Left global sidebar (`Ctrl+B`);
+3. Right auxiliary pane (`+` menu);
+4. Chat command `/council`.
+
+### Slash Commands
+- `/council` — Open panel or convene a roundtable
+- `/council off` / `guided` / `auto` — Switch global mode instantly (0 tokens)
+- `/council model <name>` — Select and persist the default native Claude model
+- `/council reset` — Retire the sleeping advisor so the next run starts completely fresh
+
+---
+
+## Project Layout
+
+```text
+agy-roundtable-dock/
+├── plugin.json                # Antigravity plugin manifest
+├── mcp_config.json            # MCP stdio launcher config
+├── rules/AGENTS.md            # Lightweight always-on routing rule with mirrored state
+├── skills/council/SKILL.md    # 7-step debiased roundtable protocol
+├── src/                       # Core FSM, lock/CAS I/O, secret store, presets, HTTP client, MCP & side-pane UI
+├── sidecars/dock/             # Loopback CDP sidecar, Shadow DOM overlay & drag/accordion UI
+├── scripts/install.mjs        # Cross-platform installer & smoke check
+└── test/run-tests.mjs         # Zero-dependency unit, mock HTTP, VM UI & MCP framing suite
+```
+
+Run the test suite:
+```sh
+node test/run-tests.mjs
+```
+
+---
+
+## v0.4 Roadmap
+- **UI Modularization**: Further split `panel-html.mjs` and `overlay-script.mjs` to maintain generous headroom under the 600-line hygiene limit.
+- **Structured Verdict & Same-Seat Dedup Gate (`verdict-gate.mjs`)**: Treat strict final-line `[VERDICT: PASS]` as an alias for `[CONSENSUS]` (only short-circuiting with zero open `[Blocker]` items), never deduplicate blockers, and fold repeated concerns only within the same seat.
+- **Manual Single-Provider Reasoning Probe (`provider-probe.mjs`)**: Opt-in lightweight streaming probe reporting `TTFT`, `TTFC`, SSE support, `reasoning_effort` acceptance/rejection, and `reasoning_tokens`.
+- **Optional Revision-Bound Zero-Reemission Approval**: Allow concise agreement only when tied to a specific draft revision and verified boundary.
+
+---
+
+## Acknowledgments & License
+
+Inspired by open ideas from the multi-model collaboration community, including [karpathy/llm-council](https://github.com/karpathy/llm-council), [kdvlr/agy-council](https://github.com/kdvlr/agy-council), [QUDAD-ENT/agy-roundtable](https://github.com/QUDAD-ENT/agy-roundtable), [zzhiwen168/antigravity-pal-council](https://github.com/zzhiwen168/antigravity-pal-council), and [ryan-kel/agy-advisor](https://github.com/ryan-kel/agy-advisor). Each project takes a different architectural angle; `agy-roundtable-dock` focuses on zero-dependency installation, floating dock ergonomics, and careful native quota stewardship.
+
+Released under the [MIT License](LICENSE).
