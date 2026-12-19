@@ -23,6 +23,7 @@ export const OVERLAY_CSS_RUNTIME_FN = `const buildOverlayCss = ({ width, bg, car
   ".btn:disabled{opacity:0.45;cursor:not-allowed;}" +
   ".ib{border:0;background:transparent;color:" + muted + ";cursor:pointer;font-size:13px;padding:2px 5px;border-radius:5px;}" +
   ".ib.on{color:#60a5fa;background:rgba(96,165,250,0.14);}" +
+  "button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,.win:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}" +
   "select,input,textarea{background:" + bg + ";color:" + fg + ";border:1px solid " + bd + ";border-radius:7px;padding:5px 7px;font-size:11.5px;font-family:inherit;min-width:0;}" +
   "textarea{resize:vertical;min-height:54px;}" +
   ".grow{flex:1;min-width:0;}.hint{font-size:11px;color:" + muted + ";}" +
@@ -55,48 +56,48 @@ export const OVERLAY_CSS_RUNTIME_FN = `const buildOverlayCss = ({ width, bg, car
   ".hidden{display:none!important;}";`;
 
 export const OVERLAY_SHELL_HTML = `'<style id="d-sty"></style>' +
-  '<div class="win" id="d-win">' +
+  '<div class="win" id="d-win" role="dialog" aria-modal="false" aria-label="圆桌顾问控制面板" tabindex="-1">' +
   '  <div class="row drag-hdr" id="d-hdr" title="按住拖动位置，双击恢复默认">' +
   '    <div class="row" style="gap:6px;"><span class="drag-grip">⋮⋮</span><b>✦ 圆桌顾问</b><span id="d-phase" style="font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid #94a3b8;color:#94a3b8;">待命中</span></div>' +
   '    <div class="row" style="gap:4px;">' +
-  '      <div class="seg" id="d-den">' + ["compact:极简", "standard:标准", "detailed:完整"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-d="' + k + '">' + v + "</button>"; }).join("") + "</div>" +
-  '      <button type="button" id="d-pin" class="ib" title="固定浮窗">📌</button>' +
-  '      <button type="button" id="d-cls" class="ib" title="关闭">✕</button>' +
+  '      <div class="seg" id="d-den" role="group" aria-label="面板密度">' + ["compact:极简", "standard:标准", "detailed:完整"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-d="' + k + '" aria-pressed="false">' + v + "</button>"; }).join("") + "</div>" +
+  '      <button type="button" id="d-pin" class="ib" title="固定浮窗" aria-label="固定浮窗" aria-pressed="false">📌</button>' +
+  '      <button type="button" id="d-cls" class="ib" title="关闭" aria-label="关闭圆桌顾问面板">✕</button>' +
   "    </div>" +
   "  </div>" +
   '  <div class="card">' +
-  '    <div class="seg full" id="d-mode">' + ["off:关闭", "guided:询问", "auto:自动"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-m="' + k + '">' + v + "</button>"; }).join("") + "</div>" +
+  '    <div class="seg full" id="d-mode" role="group" aria-label="介入档位">' + ["off:关闭", "guided:询问", "auto:自动"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-m="' + k + '" aria-pressed="false">' + v + "</button>"; }).join("") + "</div>" +
   '    <div class="hint" id="d-mhint" style="margin-top:5px;"></div>' +
-  '    <div class="seg two" id="d-cad" style="margin-top:6px;">' +
-  [["auto_consensus", "自动多轮（辩至共识）"], ["step_manual", "手动逐轮（逐轮拍板）"]].map(([k, v]) => '<button type="button" data-c="' + k + '">' + v + "</button>").join("") +
+  '    <div class="seg two" id="d-cad" role="group" aria-label="推进节奏" style="margin-top:6px;">' +
+  [["auto_consensus", "自动多轮（辩至共识）"], ["step_manual", "手动逐轮（逐轮拍板）"]].map(([k, v]) => '<button type="button" data-c="' + k + '" aria-pressed="false">' + v + "</button>").join("") +
   "    </div>" +
-  '    <div class="row" style="margin-top:7px;"><span class="hint">参会席位（点左侧开关 · 点右侧选强度）</span><button type="button" class="btn" id="d-ptgl">+ API 模型</button></div>' +
+  '    <div class="row" style="margin-top:7px;"><span class="hint">参会席位（点左侧开关 · 点右侧选强度）</span><button type="button" class="btn" id="d-ptgl" aria-expanded="false" aria-controls="d-prov-fold">+ API 模型</button></div>' +
   '    <div class="chips" id="d-seats"></div>' +
-  '    <div class="fold" id="d-eff-fold"><div class="fold-in" id="d-eff-in"></div></div>' +
-  '    <div class="fold" id="d-prov-fold"><div class="fold-in"><div class="form" id="d-pform">' +
-  '      <div class="row"><select class="grow" id="p-preset" title="选择内置或插件供应商预设"></select><button type="button" class="btn" id="p-imp-tgl">导入插件</button></div>' +
-  '      <div class="fold" id="p-imp-fold"><div class="fold-in"><div class="row" style="flex-direction:column;align-items:stretch;gap:5px;padding-bottom:2px;">' +
-  '        <textarea id="p-imp-txt" placeholder="粘贴 Magpie 风格 JSON 插件（含 id/name/baseUrl/protocol/models，支持数组）"></textarea>' +
+  '    <div class="fold" id="d-eff-fold" aria-hidden="true"><div class="fold-in" id="d-eff-in"></div></div>' +
+  '    <div class="fold" id="d-prov-fold" aria-hidden="true"><div class="fold-in"><div class="form" id="d-pform">' +
+  '      <div class="row"><select class="grow" id="p-preset" title="选择内置或插件供应商预设" aria-label="供应商预设"></select><button type="button" class="btn" id="p-imp-tgl" aria-expanded="false" aria-controls="p-imp-fold">导入插件</button></div>' +
+  '      <div class="fold" id="p-imp-fold" aria-hidden="true"><div class="fold-in"><div class="row" style="flex-direction:column;align-items:stretch;gap:5px;padding-bottom:2px;">' +
+  '        <textarea id="p-imp-txt" aria-label="供应商插件 JSON 内容" placeholder="粘贴 Magpie 风格 JSON 插件（含 id/name/baseUrl/protocol/models，支持数组）"></textarea>' +
   '        <div class="row"><button type="button" class="btn pri grow" id="p-imp-btn">安装 JSON 插件</button></div>' +
   "      </div></div></div>" +
-  '      <div class="row"><input class="grow" id="p-lbl" placeholder="显示名（如 DeepSeek-R1）" />' +
-  '      <select id="p-proto"><option value="openai">OpenAI兼容</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></div>' +
-  '      <input id="p-url" placeholder="Base URL（如 https://api.deepseek.com）" />' +
-  '      <div class="row"><select class="grow" id="p-m-pick" title="选择预设或已拉取的模型"></select><button type="button" class="btn" id="p-fet" title="从 /models 自动拉取模型列表">拉取</button></div>' +
-  '      <div class="row"><input class="grow" id="p-mid" placeholder="或手动输入 Model ID（如 deepseek-chat）" />' +
-  '      <select id="p-eff"><option value="auto">默认</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>' +
-  '      <input type="password" id="p-key" placeholder="输入 API Key（仅存本地 secrets.json）" />' +
+  '      <div class="row"><input class="grow" id="p-lbl" aria-label="供应商显示名" placeholder="显示名（如 DeepSeek-R1）" />' +
+  '      <select id="p-proto" aria-label="API 协议"><option value="openai">OpenAI兼容</option><option value="anthropic">Anthropic</option><option value="gemini">Gemini</option></select></div>' +
+  '      <input id="p-url" aria-label="API Base URL" placeholder="Base URL（如 https://api.deepseek.com）" />' +
+  '      <div class="row"><select class="grow" id="p-m-pick" title="选择预设或已拉取的模型" aria-label="选择已拉取模型"></select><button type="button" class="btn" id="p-fet" title="从 /models 自动拉取模型列表">拉取</button></div>' +
+  '      <div class="row"><input class="grow" id="p-mid" aria-label="模型 ID" placeholder="或手动输入 Model ID（如 deepseek-chat）" />' +
+  '      <select id="p-eff" aria-label="思考强度"><option value="auto">默认</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>' +
+  '      <input type="password" id="p-key" aria-label="API Key" placeholder="输入 API Key（仅存本地 secrets.json）" />' +
   '      <div class="row"><button type="button" class="btn" id="p-tst">测试</button><button type="button" class="btn" id="p-prb" title="轻量流式推理探针 (max_tokens=64)">探针</button><button type="button" class="btn pri grow" id="p-sav">保存并加入圆桌</button><button type="button" class="btn warn hidden" id="p-del">删除</button></div>' +
   "    </div></div></div>" +
   "  </div>" +
-  '  <div class="rhint hidden" id="d-rst-hint"><span class="grow" id="d-rst-txt"></span><button type="button" class="btn warn" id="d-rst-now" style="padding:3px 7px;">重开</button><button type="button" class="ib" id="d-rst-dis" title="忽略本次提示">✕</button></div>' +
+  '  <div class="rhint hidden" id="d-rst-hint"><span class="grow" id="d-rst-txt"></span><button type="button" class="btn warn" id="d-rst-now" style="padding:3px 7px;">重开</button><button type="button" class="ib" id="d-rst-dis" title="忽略本次提示" aria-label="忽略本次重开提示">✕</button></div>' +
   '  <div class="row hidden" id="d-cmp-act"><button type="button" class="btn pri grow" id="d-eval-cmp">评估</button><button type="button" class="btn" id="d-rst-cmp">重开</button></div>' +
   '  <div class="card" id="d-met-card">' +
-  '    <div class="row"><span class="hint" id="d-maxr">消耗计步器</span><div class="row" style="gap:4px;"><span class="hint">简报锁</span><div class="seg" id="d-brf-seg"><button type="button" data-b="1800">1800</button><button type="button" data-b="3000">3000</button></div></div></div>' +
+  '    <div class="row"><span class="hint" id="d-maxr">消耗计步器</span><div class="row" style="gap:4px;"><span class="hint">简报锁</span><div class="seg" id="d-brf-seg" role="group" aria-label="简报字数上限"><button type="button" data-b="1800" aria-pressed="false">1800</button><button type="button" data-b="3000" aria-pressed="false">3000</button></div></div></div>' +
   '    <div class="stats" id="d-stats"></div>' +
   '    <div class="row" style="margin-top:8px;"><button type="button" class="btn pri grow" id="d-eval">评估</button><button type="button" class="btn" id="d-rst">重开</button><button type="button" class="btn warn" id="d-pse">暂停</button></div>' +
   '    <div class="row hidden" id="d-ract" style="margin-top:6px;"><button type="button" class="btn ok grow" id="d-next">▶ 继续下一轮交锋</button><button type="button" class="btn pri" id="d-autocons">⚡ 自动辩至共识</button><button type="button" class="btn warn" id="d-finish">✓ 立即收口</button></div>' +
-  '    <div class="row" style="margin-top:6px;"><input class="grow" id="d-inj-inp" placeholder="插话纠偏或补充约束..." /><button type="button" class="btn" id="d-inj-btn">注入</button></div>' +
+  '    <div class="row" style="margin-top:6px;"><input class="grow" id="d-inj-inp" aria-label="插话纠偏或补充约束" placeholder="插话纠偏或补充约束..." /><button type="button" class="btn" id="d-inj-btn">注入</button></div>' +
   '    <div class="hint hidden" id="d-toast" style="margin-top:5px;"></div>' +
   "  </div>" +
   '  <div class="card hidden" id="d-concl-card"></div>' +
@@ -258,11 +259,11 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
       const selVar = g.variants.find((v) => seats.includes("native:" + v.model));
       const memModel = famEffortMem[g.family] || g.variants[g.variants.length - 1]?.model || "";
       const curEff = selVar ? selVar.effort : parseFam(memModel).effort;
-      return '<div class="s-chip ' + (selVar ? "on" : "") + '"><button type="button" class="c-main" data-fam-toggle="' + esc(g.family) + '" data-def="' + esc(memModel) + '" title="点击开启或关闭该模型"><span class="c-check">' + (selVar ? "✓" : "○") + "</span><span>" + esc(g.family.replace(/^Claude\\s+/i, "")) + '</span></button><button type="button" class="c-sub ' + (activeFamily === g.family ? "open" : "") + '" data-fam-eff="' + esc(g.family) + '" title="点击切换思考强度"><span>' + esc(curEff) + '</span><span class="caret">▾</span></button></div>';
+      return '<div class="s-chip ' + (selVar ? "on" : "") + '"><button type="button" class="c-main" aria-pressed="' + (selVar ? "true" : "false") + '" data-fam-toggle="' + esc(g.family) + '" data-def="' + esc(memModel) + '" title="点击开启或关闭该模型"><span class="c-check">' + (selVar ? "✓" : "○") + "</span><span>" + esc(g.family.replace(/^Claude\\s+/i, "")) + '</span></button><button type="button" class="c-sub ' + (activeFamily === g.family ? "open" : "") + '" aria-expanded="' + (activeFamily === g.family ? "true" : "false") + '" aria-controls="d-eff-fold" data-fam-eff="' + esc(g.family) + '" title="点击切换思考强度"><span>' + esc(curEff) + '</span><span class="caret">▾</span></button></div>';
     }).join("");
     const renderExtSeatsHtml = (extProviders, seats, activeExtId) => extProviders.map((p) => {
       const isExtOn = seats.includes("ext:" + p.id);
-      return '<div class="s-chip ext ' + (isExtOn ? "on" : "") + '"><button type="button" class="c-main" data-ext-toggle="' + esc(p.id) + '" title="点击开启或关闭参会"><span class="c-check">' + (isExtOn ? "✓" : "○") + "</span><span>" + esc(p.label) + '</span></button><button type="button" class="c-sub ' + (activeExtId === p.id ? "open" : "") + '" data-ext-edit="' + esc(p.id) + '" title="点击切换模型或思考强度"><span class="c-sub-txt">' + esc(shortExtModel(p.modelId) + (p.effort && p.effort !== "auto" ? " · " + p.effort : "")) + '</span><span class="caret">▾</span></button></div>';
+      return '<div class="s-chip ext ' + (isExtOn ? "on" : "") + '"><button type="button" class="c-main" aria-pressed="' + (isExtOn ? "true" : "false") + '" data-ext-toggle="' + esc(p.id) + '" title="点击开启或关闭参会"><span class="c-check">' + (isExtOn ? "✓" : "○") + "</span><span>" + esc(p.label) + '</span></button><button type="button" class="c-sub ' + (activeExtId === p.id ? "open" : "") + '" aria-expanded="' + (activeExtId === p.id ? "true" : "false") + '" aria-controls="d-eff-fold" data-ext-edit="' + esc(p.id) + '" title="点击切换模型或思考强度"><span class="c-sub-txt">' + esc(shortExtModel(p.modelId) + (p.effort && p.effort !== "auto" ? " · " + p.effort : "")) + '</span><span class="caret">▾</span></button></div>';
     }).join("");
     const renderStreamCardHtml = (cfg, sess) => {
       const rounds = Array.isArray(sess.rounds) ? sess.rounds : [];

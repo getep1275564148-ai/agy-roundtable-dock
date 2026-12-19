@@ -1197,6 +1197,26 @@ async function runE3BlockerCrossCheckTests(tempRoot) {
   assert.equal(effOnly.ok, true);
   assert.equal(effOnly.provider.modelId, "kimi-k3-pro");
   assert.equal(effOnly.provider.effort, "high");
+
+  // 10. E2 a11y & focus management static checks across Dock + side-pane
+  const [ovStyles, ovScript, pnStyles, pnRender, pnHtml] = await Promise.all([
+    fs.readFile(path.join(REPO_ROOT, "sidecars/dock/overlay-styles.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "sidecars/dock/overlay-script.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-styles.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-render.mjs"), "utf8"),
+    fs.readFile(path.join(REPO_ROOT, "src/panel-html.mjs"), "utf8"),
+  ]);
+  for (const [label, src, markers] of [
+    ["overlay-styles", ovStyles, ['role="dialog"', 'aria-modal="false"', ":focus-visible", 'aria-controls="d-eff-fold"', 'aria-controls="d-prov-fold"', "aria-pressed"]],
+    ["overlay-script", ovScript, ["trapDrawerTabKey", "focusFirstInDrawer", "focusPillButton", "aria-controls=\"agy-council-dock-drawer\""]],
+    ["panel-styles", pnStyles, [":focus-visible", 'role="group"', 'aria-controls="provider-fold"', 'aria-controls="prov-imp-fold"', 'id="prov-key" aria-label="API Key"']],
+    ["panel-render", pnRender, ["aria-pressed", "aria-expanded", "aria-controls", "aria-hidden"]],
+    ["panel-html", pnHtml, ['e.key !== "Escape"', "aria-pressed", "aria-hidden"]],
+  ]) {
+    for (const marker of markers) {
+      assert.ok(src.includes(marker), `${label} missing E2 a11y marker: ${marker}`);
+    }
+  }
 }
 
 async function main() {

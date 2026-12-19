@@ -133,12 +133,12 @@ const PANEL_SCRIPT = `
       ? "议题：" + session.topicSummary
       : "当前议题：尚未发起空白会诊";
 
-    for (const btn of $("mode-seg").querySelectorAll("button")) btn.classList.toggle("active", btn.dataset.mode === config.mode);
+    for (const btn of $("mode-seg").querySelectorAll("button")) { const on = btn.dataset.mode === config.mode; btn.classList.toggle("active", on); btn.setAttribute("aria-pressed", on ? "true" : "false"); }
     $("cadence-seg").classList.toggle("hidden", isCompact);
-    for (const btn of $("cadence-seg").querySelectorAll("button")) btn.classList.toggle("active", btn.dataset.cadence === (config.cadence || "auto_consensus"));
+    for (const btn of $("cadence-seg").querySelectorAll("button")) { const on = btn.dataset.cadence === (config.cadence || "auto_consensus"); btn.classList.toggle("active", on); btn.setAttribute("aria-pressed", on ? "true" : "false"); }
     $("mode-hint").classList.toggle("hidden", isCompact);
     $("mode-hint").textContent = MODE_DESC[config.mode] || MODE_DESC.guided;
-    for (const btn of $("density-seg").querySelectorAll("button")) btn.classList.toggle("active", btn.dataset.density === density);
+    for (const btn of $("density-seg").querySelectorAll("button")) { const on = btn.dataset.density === density; btn.classList.toggle("active", on); btn.setAttribute("aria-pressed", on ? "true" : "false"); }
 
     const groups = groupFamilies(config.knownClaudeModels || []);
     const seats = Array.isArray(config.selectedSeats) ? config.selectedSeats : [];
@@ -148,16 +148,20 @@ const PANEL_SCRIPT = `
 
     $("toggle-provider-btn").classList.toggle("hidden", isCompact);
     if (isCompact) { providerOpen = false; importOpen = false; activeExtId = ""; }
+    $("toggle-provider-btn").setAttribute("aria-expanded", (!isCompact && providerOpen) ? "true" : "false");
+    $("prov-imp-tgl").setAttribute("aria-expanded", importOpen ? "true" : "false");
     syncPresetSelect($("prov-preset"), config.providerPresets || []);
     $("prov-imp-fold").classList.toggle("open", importOpen);
+    $("prov-imp-fold").setAttribute("aria-hidden", importOpen ? "false" : "true");
     $("provider-fold").classList.toggle("open", !isCompact && providerOpen);
+    $("provider-fold").setAttribute("aria-hidden", (!isCompact && providerOpen) ? "false" : "true");
 
     const activeGrp = groups.find((g) => g.family === activeFamily);
     const activeExt = !activeGrp && activeExtId ? extProviders.find((p) => p.id === activeExtId) : null;
     renderEffortFold($("effort-fold"), $("effort-bar"), chips, activeGrp, activeExt, activeExt ? resolveExtList(activeExt, config.providerPresets || []) : [], seats);
 
     $("metrics-grid").classList.toggle("hidden", isCompact); $("interject-row").classList.toggle("hidden", isCompact); $("btn-pause").classList.toggle("hidden", isCompact);
-    for (const b of $("brief-limit-seg").querySelectorAll("button")) b.classList.toggle("active", Number(b.dataset.limit) === Number(config.briefCharLimit || 1800));
+    for (const b of $("brief-limit-seg").querySelectorAll("button")) { const on = Number(b.dataset.limit) === Number(config.briefCharLimit || 1800); b.classList.toggle("active", on); b.setAttribute("aria-pressed", on ? "true" : "false"); }
     const rh = session.resetHint || {}; $("reset-hint-bar").classList.toggle("hidden", isCompact || !rh.needed); if (rh.needed) $("reset-hint-text").textContent = "💡 " + (rh.reason || "建议重开空白顾问");
     renderInterjectChips($("interject-chips"), isCompact ? [] : session.pendingUserInterjection, () => callServerTool("app_control", { control: "clear_interjection", sessionId: currentState?.activeSessionId || "default" }).catch(() => {}));
     $("m-rounds").textContent = String(session.roundCount || 0);
@@ -433,6 +437,27 @@ const PANEL_SCRIPT = `
   });
   $("session-select").addEventListener("change", (e) => {
     callServerTool("app_control", { control: "select_session", sessionId: e.target.value }).catch(() => {});
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (importOpen) { importOpen = false; if (currentState) renderState(currentState); $("prov-imp-tgl").focus(); return; }
+    if (providerOpen) {
+      const prevEdit = editingProviderId;
+      providerOpen = false; editingProviderId = "";
+      if (currentState) renderState(currentState);
+      const t = prevEdit ? [...$("seats-chips").querySelectorAll("button[data-ext-edit]")].find((b) => b.dataset.extEdit === prevEdit) : $("toggle-provider-btn");
+      if (t) t.focus();
+      return;
+    }
+    if (activeFamily || activeExtId) {
+      const pf = activeFamily, pe = activeExtId;
+      activeFamily = ""; activeExtId = "";
+      if (currentState) renderState(currentState);
+      const t = pf
+        ? [...$("seats-chips").querySelectorAll("button[data-fam-eff]")].find((b) => b.dataset.famEff === pf)
+        : [...$("seats-chips").querySelectorAll("button[data-ext-edit]")].find((b) => b.dataset.extEdit === pe);
+      if (t) t.focus();
+    }
   });
 
   if (typeof ResizeObserver !== "undefined") {

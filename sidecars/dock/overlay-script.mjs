@@ -4,7 +4,7 @@
  * split-pill model seat controls (left=toggle, right=effort/edit), and cadence controls.
  */
 import crypto from "node:crypto";
-import { OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
+import { OVERLAY_A11Y_RUNTIME_FN, OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
 import { OVERLAY_CSS_RUNTIME_FN, OVERLAY_HELPERS_RUNTIME_FN, OVERLAY_SHELL_HTML } from "./overlay-styles.mjs";
 
 export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilInvoke" } = {}) {
@@ -18,6 +18,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
 
     ${OVERLAY_CSS_RUNTIME_FN}
     ${OVERLAY_HELPERS_RUNTIME_FN}
+    ${OVERLAY_A11Y_RUNTIME_FN}
     ${OVERLAY_PROVIDER_FORM_RUNTIME_FN}
 
     let disposed = false, btnHost = null, drawerHost = null, pinned = false;
@@ -109,12 +110,13 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const prefLeft = btnRect && btnRect.width > 0 ? btnRect.left - 12 : (window.innerWidth / 2 - winW / 2);
       applyWinPos(win, { left: prefLeft, bottom: Math.max(12, window.innerHeight - anchorTop + 10) });
     };
-    const closeDrawer = () => {
+    const closeDrawer = (restoreFocus = false) => {
       if (drawerHost) { drawerHost.remove(); drawerHost = null; }
       lastDrawerSig = ""; lastCssKey = ""; lastPresetsSig.v = "";
       activeFamily = ""; activeExtId = ""; providerOpen = false; importOpen = false; editingProviderId = "";
       document.removeEventListener("pointerdown", onDocDown, true);
       document.removeEventListener("keydown", onDocKey, true);
+      if (restoreFocus) focusPillButton(btnHost);
     };
     const onDocDown = (ev) => {
       if (pinned || !drawerHost) return;
@@ -122,7 +124,20 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       if (btnHost && (ev.target === btnHost || btnHost.contains(ev.target))) return;
       closeDrawer();
     };
-    const onDocKey = (ev) => { if (ev.key === "Escape" && drawerHost) closeDrawer(); };
+    const onDocKey = (ev) => {
+      if (!drawerHost || !drawerHost.shadowRoot) return;
+      const sr = drawerHost.shadowRoot;
+      if (ev.key === "Tab") { trapDrawerTabKey(ev, sr); return; }
+      if (ev.key !== "Escape") return;
+      if (importOpen) { importOpen = false; lastDrawerSig = ""; renderDrawer(); sr.getElementById("p-imp-tgl")?.focus?.(); return; }
+      if (providerOpen) { providerOpen = false; editingProviderId = ""; lastDrawerSig = ""; renderDrawer(); sr.getElementById("d-ptgl")?.focus?.(); return; }
+      if (activeFamily || activeExtId) {
+        const pf = activeFamily, pe = activeExtId;
+        activeFamily = ""; activeExtId = ""; lastDrawerSig = ""; renderDrawer();
+        focusSeatTrigger(sr, pf ? "famEff" : "extEdit", pf || pe); return;
+      }
+      closeDrawer(true); renderButton();
+    };
     const syncPresets = (root) => fillPresetOptions(root.getElementById("p-preset"), getCfg().providerPresets, lastPresetsSig);
     const applyPresetToForm = (root, presetId, forceMid = true) => applyPresetFields(root, getCfg().providerPresets, presetId, forceMid);
     const populateProvForm = (root, prov) => fillProviderForm(root, getCfg().providerPresets, prov, lastPresetsSig);
@@ -133,7 +148,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const winEl = root.getElementById("d-win");
       bindHeaderDrag(root.getElementById("d-hdr"), winEl, () => dragPos, (p) => { dragPos = p; }, () => { repositionDrawer(); notify("已恢复默认位置"); }, (p) => applyWinPos(winEl, p));
 
-      root.getElementById("d-cls").onclick = () => { closeDrawer(); renderButton(); };
+      root.getElementById("d-cls").onclick = () => { closeDrawer(true); renderButton(); };
       root.getElementById("d-pin").onclick = () => { pinned = !pinned; lastDrawerSig = ""; renderDrawer(); };
       root.getElementById("d-mode").onclick = (e) => {
         const b = e.target.closest("button[data-m]");
@@ -337,11 +352,11 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       btnHost.shadowRoot.innerHTML =
         "<style>.pill{display:inline-flex;align-items:center;gap:5px;height:25px;padding:0 9px;border-radius:999px;border:" + bd +
         ";background:" + bg + ";color:" + fg + ";font-family:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;backdrop-filter:blur(10px);}" +
-        ".pill:hover{border-color:#60a5fa;}.dot{width:7px;height:7px;border-radius:50%;background:" + dotColor + ";}</style>" +
-        '<button type="button" class="pill" title="打开圆桌顾问面板"><span class="dot"></span><span>✦ ' + label + "</span></button>";
+        ".pill:hover{border-color:#60a5fa;}.pill:focus-visible{outline:2px solid #60a5fa;outline-offset:2px;}.dot{width:7px;height:7px;border-radius:50%;background:" + dotColor + ";}</style>" +
+        '<button type="button" class="pill" aria-expanded="' + (drawerHost ? "true" : "false") + '" aria-controls="agy-council-dock-drawer" aria-label="' + (drawerHost ? "收起圆桌顾问面板" : "打开圆桌顾问面板") + '" title="打开圆桌顾问面板"><span class="dot"></span><span>✦ ' + label + "</span></button>";
       btnHost.shadowRoot.querySelector(".pill").onclick = (ev) => {
         ev.stopPropagation();
-        if (drawerHost) closeDrawer(); else openDrawer();
+        if (drawerHost) closeDrawer(true); else openDrawer();
         lastBtnSig = "";
         renderButton();
       };
@@ -428,6 +443,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
         const impFold = root.getElementById("p-imp-fold");
         if (impFold) impFold.className = importOpen ? "fold open" : "fold";
         root.getElementById("d-prov-fold").className = (!isCompact && providerOpen) ? "fold open" : "fold";
+        syncDockAriaState(root, { pinned, isCompact, providerOpen, importOpen, effOpen: Boolean(activeGroup || activeExt), density, mode: cfg.mode, cadence, briefCharLimit: cfg.briefCharLimit || 1800 });
 
         const evalText = seats.length > 1 ? "发起 " + seats.length + " 模型圆桌会诊" : "请 " + parseFam(seatLabel(seats[0] || cfg.selectedModel, cfg)).family + " 评估";
         root.getElementById("d-cmp-act").className = isCompact ? "row" : "row hidden";
@@ -490,6 +506,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       renderDrawer();
       document.addEventListener("pointerdown", onDocDown, true);
       document.addEventListener("keydown", onDocKey, true);
+      focusFirstInDrawer(drawerHost.shadowRoot);
     };
 
     const scheduleRender = () => {

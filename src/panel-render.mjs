@@ -17,6 +17,7 @@ export const PANEL_RENDER_JS = `
       const mainBtn = document.createElement("button");
       mainBtn.type = "button"; mainBtn.className = "c-main";
       mainBtn.dataset.famToggle = g.family; mainBtn.dataset.def = memModel;
+      mainBtn.setAttribute("aria-pressed", selVar ? "true" : "false");
       mainBtn.title = "点击开启或关闭该模型";
       const chk = document.createElement("span"); chk.className = "c-check"; chk.textContent = selVar ? "✓" : "○";
       const nm = document.createElement("span"); nm.textContent = g.family.replace(/^Claude\\s+/i, "");
@@ -24,6 +25,8 @@ export const PANEL_RENDER_JS = `
 
       const subBtn = document.createElement("button");
       subBtn.type = "button"; subBtn.className = "c-sub" + (activeFamily === g.family ? " open" : "");
+      subBtn.setAttribute("aria-expanded", activeFamily === g.family ? "true" : "false");
+      subBtn.setAttribute("aria-controls", "effort-fold");
       subBtn.dataset.famEff = g.family; subBtn.title = "点击切换思考强度";
       const ef = document.createElement("span"); ef.textContent = curEff;
       const car = document.createElement("span"); car.className = "caret"; car.textContent = "▾";
@@ -39,12 +42,16 @@ export const PANEL_RENDER_JS = `
       const mainBtn = document.createElement("button");
       mainBtn.type = "button"; mainBtn.className = "c-main";
       mainBtn.dataset.extToggle = p.id; mainBtn.title = "点击开启或关闭参会";
+      mainBtn.setAttribute("aria-pressed", isExtOn ? "true" : "false");
       const chk = document.createElement("span"); chk.className = "c-check"; chk.textContent = isExtOn ? "✓" : "○";
       const nm = document.createElement("span"); nm.textContent = p.label;
       mainBtn.appendChild(chk); mainBtn.appendChild(nm);
 
       const subBtn = document.createElement("button");
-      subBtn.type = "button"; subBtn.className = "c-sub" + ((activeExtId === p.id || (providerOpen && editingProviderId === p.id)) ? " open" : "");
+      const extOpen = activeExtId === p.id || (providerOpen && editingProviderId === p.id);
+      subBtn.type = "button"; subBtn.className = "c-sub" + (extOpen ? " open" : "");
+      subBtn.setAttribute("aria-expanded", extOpen ? "true" : "false");
+      subBtn.setAttribute("aria-controls", "effort-fold");
       subBtn.dataset.extEdit = p.id; subBtn.title = "点击切换模型或思考强度";
       const tg = document.createElement("span"); tg.textContent = p.effort && p.effort !== "auto" ? p.effort.toUpperCase() : "API";
       const car = document.createElement("span"); car.className = "caret"; car.textContent = "▾";
@@ -55,7 +62,7 @@ export const PANEL_RENDER_JS = `
   }
 
   function renderEffortFold(effFold, effBar, chips, activeGrp, activeExt, extModels, seats) {
-    if (!activeGrp && !activeExt) { effFold.classList.remove("open"); return; }
+    if (!activeGrp && !activeExt) { effFold.classList.remove("open"); effFold.setAttribute("aria-hidden", "true"); return; }
     effBar.innerHTML = "";
     if (activeGrp) {
       effBar.style.flexDirection = ""; effBar.style.alignItems = "";
@@ -97,6 +104,7 @@ export const PANEL_RENDER_JS = `
       effBar.style.marginLeft = Math.round(Math.max(0, Math.min(Math.max(0, rr.width - bw), cr.left - rr.left))) + "px";
     }
     effFold.classList.add("open");
+    effFold.setAttribute("aria-hidden", "false");
   }
 
   function renderStreamSection(streamCard, density, config, session, sessions, activeSessionId) {

@@ -111,3 +111,79 @@ export const OVERLAY_PROVIDER_FORM_RUNTIME_FN = `
       };
     };
 `;
+
+export const OVERLAY_A11Y_RUNTIME_FN = `
+    const isVisibleFocusable = (el) => {
+      if (!el || el.disabled) return false;
+      if (el.getAttribute && el.getAttribute("tabindex") === "-1") return false;
+      let cur = el;
+      while (cur) {
+        if (cur.classList && cur.classList.contains("hidden")) return false;
+        if (cur.classList && cur.classList.contains("fold") && !cur.classList.contains("open")) return false;
+        if (cur.getAttribute && cur.getAttribute("aria-hidden") === "true") return false;
+        cur = cur.parentElement;
+      }
+      return true;
+    };
+    const getFocusableInDrawer = (root) => {
+      const win = root && root.getElementById ? root.getElementById("d-win") : null;
+      if (!win || !win.querySelectorAll) return [];
+      const out = [];
+      for (const el of win.querySelectorAll('button, input, select, textarea, [tabindex="0"]')) {
+        if (isVisibleFocusable(el)) out.push(el);
+      }
+      return out;
+    };
+    const focusFirstInDrawer = (root) => {
+      const target = getFocusableInDrawer(root)[0] || (root && root.getElementById ? root.getElementById("d-win") : null);
+      if (target && typeof target.focus === "function") { try { target.focus(); } catch {} }
+    };
+    const focusPillButton = (btnHost) => {
+      const pill = btnHost && btnHost.shadowRoot && btnHost.shadowRoot.querySelector ? btnHost.shadowRoot.querySelector(".pill") : null;
+      if (pill && typeof pill.focus === "function") { try { pill.focus(); } catch {} }
+    };
+    const focusSeatTrigger = (root, dataKey, value) => {
+      const box = root && root.getElementById ? root.getElementById("d-seats") : null;
+      if (!box || !box.querySelectorAll) return;
+      for (const el of box.querySelectorAll("button.c-sub")) {
+        if (el.dataset && el.dataset[dataKey] === value && typeof el.focus === "function") { el.focus(); return; }
+      }
+    };
+    const trapDrawerTabKey = (ev, root) => {
+      if (!ev || ev.key !== "Tab" || !root) return false;
+      const list = getFocusableInDrawer(root);
+      if (list.length === 0) return false;
+      const first = list[0], last = list[list.length - 1];
+      const active = root.activeElement || document.activeElement;
+      if (ev.shiftKey) {
+        if (!active || active === first || !list.includes(active)) {
+          if (ev.preventDefault) ev.preventDefault();
+          if (typeof last.focus === "function") last.focus();
+          return true;
+        }
+      } else if (!active || active === last || !list.includes(active)) {
+        if (ev.preventDefault) ev.preventDefault();
+        if (typeof first.focus === "function") first.focus();
+        return true;
+      }
+      return false;
+    };
+    const setAttrSafe = (el, k, v) => { if (el && typeof el.setAttribute === "function") el.setAttribute(k, v); };
+    const syncDockAriaState = (root, st) => {
+      if (!root || !root.getElementById) return;
+      setAttrSafe(root.getElementById("d-pin"), "aria-pressed", st.pinned ? "true" : "false");
+      setAttrSafe(root.getElementById("d-ptgl"), "aria-expanded", (!st.isCompact && st.providerOpen) ? "true" : "false");
+      setAttrSafe(root.getElementById("p-imp-tgl"), "aria-expanded", st.importOpen ? "true" : "false");
+      setAttrSafe(root.getElementById("d-eff-fold"), "aria-hidden", st.effOpen ? "false" : "true");
+      setAttrSafe(root.getElementById("d-prov-fold"), "aria-hidden", (!st.isCompact && st.providerOpen) ? "false" : "true");
+      setAttrSafe(root.getElementById("p-imp-fold"), "aria-hidden", st.importOpen ? "false" : "true");
+      const denEl = root.getElementById("d-den");
+      if (denEl) for (const b of denEl.querySelectorAll("button")) setAttrSafe(b, "aria-pressed", b.dataset.d === st.density ? "true" : "false");
+      const modeEl = root.getElementById("d-mode");
+      if (modeEl) for (const b of modeEl.querySelectorAll("button")) setAttrSafe(b, "aria-pressed", b.dataset.m === st.mode ? "true" : "false");
+      const cadEl = root.getElementById("d-cad");
+      if (cadEl) for (const b of cadEl.querySelectorAll("button")) setAttrSafe(b, "aria-pressed", b.dataset.c === st.cadence ? "true" : "false");
+      const brfEl = root.getElementById("d-brf-seg");
+      if (brfEl) for (const b of brfEl.querySelectorAll("button")) setAttrSafe(b, "aria-pressed", Number(b.dataset.b) === Number(st.briefCharLimit) ? "true" : "false");
+    };
+`;
