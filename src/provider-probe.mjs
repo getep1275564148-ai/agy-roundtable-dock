@@ -5,32 +5,15 @@
  * TTFT, TTFC, SSE support, reasoning field/tokens, and effort rejection status.
  */
 import { redactSecretText } from "./council-helpers.mjs";
-import { validateBaseUrl } from "./external-client.mjs";
+import {
+  buildAnthropicUrl,
+  buildGeminiUrl,
+  buildOpenAiUrl,
+  isReasoningModel,
+  validateBaseUrl,
+} from "./external-client.mjs";
 
 const MAX_PROBE_BYTES = 512 * 1024;
-
-function buildOpenAiUrl(baseUrl) {
-  const clean = baseUrl.replace(/\/+$/, "");
-  if (/\/chat\/completions$/i.test(clean)) return clean;
-  if (/\/v\d+(?:alpha|beta)?$/i.test(clean)) return `${clean}/chat/completions`;
-  return `${clean}/v1/chat/completions`;
-}
-
-function buildAnthropicUrl(baseUrl) {
-  const clean = baseUrl.replace(/\/+$/, "");
-  if (/\/messages$/i.test(clean)) return clean;
-  if (/\/v1$/i.test(clean)) return `${clean}/messages`;
-  return `${clean}/v1/messages`;
-}
-
-function buildGeminiUrl(baseUrl, modelId) {
-  const clean = baseUrl.replace(/\/+$/, "");
-  if (/:generateContent$/i.test(clean)) return clean;
-  const enc = encodeURIComponent(modelId);
-  if (/\/models$/i.test(clean)) return `${clean}/${enc}:generateContent`;
-  if (/\/v\d+(?:alpha|beta)?$/i.test(clean)) return `${clean}/models/${enc}:generateContent`;
-  return `${clean}/v1beta/models/${enc}:generateContent`;
-}
 
 async function readStreamProbe(resp, startedAt) {
   const ctype = String(resp.headers.get("content-type") || "").toLowerCase();
@@ -137,6 +120,7 @@ export async function probeExternalProvider({ provider, apiKey, timeoutMs = 1800
   const protocol = String(provider?.protocol || "openai").toLowerCase();
   const effort = String(provider?.effort || "auto").toLowerCase();
   const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  const reasoningModel = isReasoningModel(modelId);
 
   if (protocol === "anthropic" || protocol === "gemini") {
     const startedAt = Date.now();
@@ -158,7 +142,7 @@ export async function probeExternalProvider({ provider, apiKey, timeoutMs = 1800
       throw new Error(`${provider?.label || modelId} 探针失败 (HTTP ${resp.status}): ${redactSecretText(txt.slice(0, 180), key)}`);
     }
     const stats = await readStreamProbe(resp, startedAt);
-    return { ok: true, protocol, modelId, ...stats, totalMs: Date.now() - startedAt, effortStatus: "untested", attempts: 1, probedAt: new Date().toISOString() };
+    return { ok: true, protocol, modelId, reasoningModel, ...stats, totalMs: Date.now() - startedAt, effortStatus: "untested", attempts: 1, probedAt: new Date().toISOString() };
   }
 
   // OpenAI-compatible SSE probe with max 3 HTTP-400 fallback attempts
@@ -189,6 +173,7 @@ export async function probeExternalProvider({ provider, apiKey, timeoutMs = 1800
         ok: true,
         protocol,
         modelId,
+        reasoningModel,
         ...stats,
         totalMs: Date.now() - startedAt,
         effortStatus,

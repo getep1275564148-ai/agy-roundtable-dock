@@ -21,7 +21,7 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze([
     label: "Kimi / Moonshot",
     protocol: "openai",
     baseUrl: "https://api.moonshot.cn/v1",
-    models: ["kimi-k2-thinking", "kimi-k2-0711-preview", "moonshot-v1-128k"],
+    models: ["kimi-k3.1-pro", "kimi-k2.5", "kimi-k2-thinking", "moonshot-v1-128k"],
     source: "builtin",
   },
   {
@@ -70,6 +70,14 @@ export const BUILTIN_PROVIDER_PRESETS = Object.freeze([
     protocol: "openai",
     baseUrl: "https://ark.cn-beijing.volces.com/api/v3",
     models: ["deepseek-r1-250528", "doubao-1-5-thinking-pro-250415"],
+    source: "builtin",
+  },
+  {
+    id: "minimax",
+    label: "MiniMax",
+    protocol: "openai",
+    baseUrl: "https://api.minimaxi.com/v1",
+    models: ["minimax-m4", "MiniMax-M1"],
     source: "builtin",
   },
   {

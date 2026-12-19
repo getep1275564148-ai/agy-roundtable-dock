@@ -29,6 +29,8 @@ import {
   summarizeCrossCheckDecision,
 } from "../src/blocker-crosscheck.mjs";
 import { formatProbeSummary, probeExternalProvider } from "../src/provider-probe.mjs";
+import { REASONING_MODEL_RE, callExternalAdvisor, isReasoningModel } from "../src/external-client.mjs";
+import { BUILTIN_PROVIDER_PRESETS } from "../src/provider-presets.mjs";
 import { buildOverlayRuntimeCode } from "../sidecars/dock/overlay-script.mjs";
 import {
   extractConvIdFromUrl,
@@ -1216,6 +1218,66 @@ async function runE3BlockerCrossCheckTests(tempRoot) {
     for (const marker of markers) {
       assert.ok(src.includes(marker), `${label} missing E2 a11y marker: ${marker}`);
     }
+  }
+
+  // 11. E4 reasoning model regex matrix, presets & temperature HTTP 400 fallback
+  const reasoningPositives = [
+    "o1", "o3-mini", "openai/o3-mini", "o4-mini",
+    "deepseek-r1", "deepseek/deepseek-r1", "deepseek-ai/DeepSeek-R1", "deepseek-r1:14b",
+    "deepseek-flash", "deepseek-reasoner",
+    "kimi-k2-thinking", "kimi-k2.5", "moonshot/kimi-k2.5-preview", "kimi-k3", "kimi-k3.1-pro", "moonshot/kimi-k3.1-pro",
+    "minimax-m4", "minimax/minimax-m4", "MiniMax-M1-80k",
+    "glm-z1-air", "zhipu/glm-z1-32b", "qwq-plus", "qwen/qwq-32b", "doubao-1-5-thinking-pro-250415",
+  ];
+  for (const m of reasoningPositives) {
+    assert.equal(isReasoningModel(m), true, `expected reasoning model: ${m}`);
+    assert.equal(REASONING_MODEL_RE.test(m), true, `regex mismatch: ${m}`);
+  }
+  const nonReasoningNegatives = [
+    "gpt-4o", "openai/gpt-4.1", "claude-sonnet-4", "anthropic/claude-opus-4-20250514",
+    "moonshot-v1-128k", "kimi-k2-0711-preview", "moonshotai/Kimi-K2-Instruct",
+    "deepseek-chat", "deepseek/deepseek-chat", "glm-4.5", "glm-4-plus",
+    "qwen-max", "qwen3-235b-a22b", "abab6.5s-chat", "grok-3", "llama-3.3-70b-versatile", "gemini-2.5-flash",
+  ];
+  for (const m of nonReasoningNegatives) {
+    assert.equal(isReasoningModel(m), false, `unexpected reasoning false-positive: ${m}`);
+  }
+  const moonshotPre = BUILTIN_PROVIDER_PRESETS.find((p) => p.id === "moonshot");
+  assert.ok(moonshotPre && moonshotPre.models.includes("kimi-k3.1-pro"));
+  const minimaxPre = BUILTIN_PROVIDER_PRESETS.find((p) => p.id === "minimax");
+  assert.ok(minimaxPre && minimaxPre.protocol === "openai" && minimaxPre.models.includes("minimax-m4"));
+
+  let tempHits = 0;
+  const tempBodies = [];
+  const tempSrv = http.createServer((req, res) => {
+    let raw = "";
+    req.on("data", (c) => { raw += c; });
+    req.on("end", () => {
+      tempHits += 1;
+      tempBodies.push(JSON.parse(raw || "{}"));
+      if (tempHits === 1) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: { message: "temperature is not supported" } }));
+        return;
+      }
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ choices: [{ message: { content: "TEMP_FALLBACK_OK" } }] }));
+    });
+  });
+  await new Promise((r) => tempSrv.listen(0, "127.0.0.1", r));
+  try {
+    const base = `http://127.0.0.1:${tempSrv.address().port}/v1`;
+    const callRes = await callExternalAdvisor({
+      provider: { id: "tf", label: "TF-Mock", protocol: "openai", baseUrl: base, modelId: "custom-chat", effort: "auto" },
+      apiKey: "sk-temp-test",
+      messages: [{ role: "user", content: "ping" }],
+    });
+    assert.equal(callRes.text, "TEMP_FALLBACK_OK");
+    assert.equal(tempHits, 2);
+    assert.equal(tempBodies[0].temperature, 0.4);
+    assert.equal(tempBodies[1].temperature, undefined);
+  } finally {
+    tempSrv.close();
   }
 }
 
