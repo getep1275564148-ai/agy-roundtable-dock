@@ -4,7 +4,7 @@
 
 **[简体中文文档 (README.md) ←](README.md)** · **English**
 
-[![Version: v0.6.0](https://img.shields.io/badge/version-v0.6.0-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.6.1](https://img.shields.io/badge/version-v0.6.1-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/codeql.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/codeql.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#project-layout)
@@ -88,7 +88,7 @@ All switches auto-save. Diverging from a preset auto-switches to **Custom** and 
 - **`off` / `guided` / `auto`** global switches (0-token instant toggle) + **Auto Multi-Round (up to 6)** or **Step Manual** cadence with mid-stream user interjection.
 - **Debiasing & Guardrails**: 4-section `blind_first` validator, structured `verdict-gate.mjs` (fail-closed, never deduplicates blockers or cross-seat items), one-click `max_tokens: 64` SSE `provider-probe.mjs`, opt-in `[Blocker]`-only `blocker-crosscheck.mjs`, and `src/sse-aggregate.mjs` stream aggregation (keeps long reasoning connections alive to prevent 524 timeouts with automatic HTTP 400 fallback).
 - **16 Built-in Providers + JSON Plugins + Debounced `/models` Auto-Fetch** (replaces stale default models automatically when pasting an API key).
-- **Experimental DSH Adapter (`adapters/dsh/`)**: Standalone MCP entry, sensitive-file deny list, dynamic backtick `fenceFor`, revision-bound approval protocol, and local panel server (`npm run test:dsh`, `10/10` passing, isolated data directory).
+- **Experimental DSH Adapter (`adapters/dsh/`, DSH version under active development)**: Standalone MCP entry, sensitive-file deny list, dynamic backtick `fenceFor`, revision-bound approval protocol, and local panel server (`npm run test:dsh`, `10/10` passing, isolated data directory).
 
 ### 6. Security & Cross-Process Reliability
 - **Isolated `secrets.json`**: Keys never enter `state.json`, UI snapshots, or prompts (last-4 mask `••••abcd` only; `0600` on POSIX, user profile ACL on Windows; see [SECURITY.md](SECURITY.md)).

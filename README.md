@@ -4,7 +4,7 @@
 
 **简体中文** · **[English Documentation (README_EN.md) →](README_EN.md)**
 
-[![Version: v0.6.0](https://img.shields.io/badge/version-v0.6.0-60a5fa.svg)](CHANGELOG.md)
+[![Version: v0.6.1](https://img.shields.io/badge/version-v0.6.1-60a5fa.svg)](CHANGELOG.md)
 [![CI](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/codeql.yml/badge.svg)](https://github.com/getep1275564148-ai/agy-roundtable-dock/actions/workflows/codeql.yml)
 [![Zero Dependencies](https://img.shields.io/badge/runtime-Zero--Dependency%20Node%20ESM-34d399.svg)](#目录结构与测试)
@@ -99,7 +99,7 @@
 ### 6. 16 家外部 API 生态 & DSH 适配器（实验性）
 - **16 个内置预设**：DeepSeek、Kimi / Moonshot（含 `kimi-k3.1-pro`）、MiniMax（国内端 `api.minimaxi.com/v1`）、OpenCode、OpenRouter、SiliconFlow 硅基流动、智谱 GLM、通义千问 DashScope、火山方舟 Doubao、xAI Grok、Groq、Ollama 本地、OpenAI、Anthropic、Google Gemini、自定义。
 - **纯数据 JSON 插件导入** + **填 Key 防抖 700ms 自动拉取 `/models`**（自动剔除不在列表内的过时默认模型）。
-- **DSH 适配器（`adapters/dsh/`）**：提供独立 MCP 入口、敏感文件拦截清单、动态反引号围栏 `fenceFor`、版本绑定审批协议与本地面板服务（`npm run test:dsh`，当前 `10/10` 通过，与 Antigravity 数据目录严格隔离）。
+- **DSH 适配器（`adapters/dsh/`，DSH 版本正在开发中）**：提供独立 MCP 入口、敏感文件拦截清单、动态反引号围栏 `fenceFor`、版本绑定审批协议与本地面板服务（`npm run test:dsh`，当前 `10/10` 通过，与 Antigravity 数据目录严格隔离）。
 
 ### 7. 本地安全与跨进程一致性
 - **密钥隔离**：API Key 仅存于 `<dataDir>/secrets.json`（无明文 `.bak`，前端仅露末 4 位 `••••abcd`；POSIX `0600`，Windows 依赖用户目录 ACL，完整威胁模型见 [SECURITY.md](SECURITY.md)）。

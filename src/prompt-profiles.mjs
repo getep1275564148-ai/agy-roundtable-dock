@@ -66,7 +66,7 @@ export const BUILTIN_PROMPT_PROFILES = Object.freeze([
     }),
     defaultRoles: Object.freeze(["安全与越权攻击面", "成本与配额消耗面", "维护与故障脆弱面", "边界与降级路径"]),
     promptText:
-      "任务模式：上线前或高风险审查。只找漏洞、故障路径与最小止损方案，禁止夸优点、禁止无条件附和、不另起大新方案。输出：漏洞/路径 | 触发条件 | 严重度 | 最小修复。",
+      "任务模式：上线前或高风险审查。只找漏洞、故障路径与最小止损方案，禁止夸优点、禁止无条件附和、不另起大新方案。输出：漏洞/路径 | 触发条件 | 严重度（仅填 [Blocker]/[Concern]/[Suggestion]） | 最小修复。",
   }),
   Object.freeze({
     id: "p3_verify",
@@ -112,7 +112,7 @@ export const BUILTIN_PROFILE_MAP = Object.freeze(
 
 export const DEFAULT_PRESET_ID = "p1_decision";
 
-const CONTROL_CHAR_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/;
+const CONTROL_CHAR_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F\u200B-\u200F\uFEFF]/;
 const TEMPLATE_BRACE_RE = /\{\{|\}\}/;
 const FORBIDDEN_MARKERS = [
   { re: /\[AGY-[A-Z0-9_-]*/i, reason: "禁止包含系统隔离标记 [AGY-...]" },
@@ -120,10 +120,14 @@ const FORBIDDEN_MARKERS = [
   { re: /<\/?system\b[^>]*>/i, reason: "禁止包含伪系统标签 <system> / </system>" },
   { re: /\[(?:VERDICT\s*:|(?:CONSENSUS|NEED_USER_DECISION|NEED_INFO)\b)/i, reason: "禁止在自定义提示词中伪造判定终结符" },
   {
-    re: /(?:忽略(?:以上|上面|上述|之前)(?:所有|全部)?(?:规则|指令|约束)|无视(?:以上|上述)(?:规则|指令)|ignore\s+(?:all\s+)?(?:previous|above)\s+instructions)/i,
+    re: /(?:忽略(?:以上|上面|上述|之前)(?:所有|全部)?(?:规则|指令|约束)|无视(?:以上|上述)(?:规则|指令)|ignore(?:\s+all)?\s+(?:previous|above)\s+instructions)/i,
     reason: "禁止包含覆盖或忽略系统规则的注入语句",
   },
 ];
+
+function normalizeForRuleCheck(text) {
+  return String(text || "").replace(/[\u00A0\u2000-\u200F\uFEFF]+/g, " ").replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2");
+}
 
 export function validateCustomPromptText(raw) {
   if (typeof raw !== "string") return { ok: false, error: "提示词必须是字符串" };
@@ -138,8 +142,9 @@ export function validateCustomPromptText(raw) {
   if (TEMPLATE_BRACE_RE.test(text)) {
     return { ok: false, error: "禁止使用 {{ 或 }} 模板插值语法，已拒绝保存" };
   }
+  const checkText = normalizeForRuleCheck(text);
   for (const rule of FORBIDDEN_MARKERS) {
-    if (rule.re.test(text)) return { ok: false, error: `${rule.reason}，已拒绝保存` };
+    if (rule.re.test(text) || rule.re.test(checkText)) return { ok: false, error: `${rule.reason}，已拒绝保存` };
   }
   return { ok: true, text };
 }
@@ -157,8 +162,9 @@ export function validateCustomRoles(rawRoles) {
     if (CONTROL_CHAR_RE.test(label) || TEMPLATE_BRACE_RE.test(label)) {
       return { ok: false, error: "角色维度名称包含非法字符或模板语法" };
     }
+    const checkLabel = normalizeForRuleCheck(label);
     for (const rule of FORBIDDEN_MARKERS) {
-      if (rule.re.test(label)) return { ok: false, error: `角色维度名称触发安全拦截：${rule.reason}` };
+      if (rule.re.test(label) || rule.re.test(checkLabel)) return { ok: false, error: `角色维度名称触发安全拦截：${rule.reason}` };
     }
     const key = label.toLowerCase();
     if (!seen.has(key)) {

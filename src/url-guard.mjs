@@ -78,7 +78,7 @@ export function stripSensitiveHeaders(headers) {
   if (!headers || typeof headers !== "object") return out;
   for (const [k, v] of Object.entries(headers)) {
     const lk = k.toLowerCase();
-    if (lk === "authorization" || lk === "x-api-key" || lk === "x-goog-api-key" || lk === "cookie") continue;
+    if (lk === "authorization" || lk === "proxy-authorization" || lk === "x-api-key" || lk === "x-goog-api-key" || lk === "cookie") continue;
     out[k] = v;
   }
   return out;

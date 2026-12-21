@@ -2,6 +2,20 @@
 
 All notable changes to `agy-roundtable-dock` are documented in this file.
 
+## [0.6.1] - 2026-12-21
+
+### Fixed
+- **裸 `[Blocker]` / 加粗 `**[Blocker]**` 漏计（`src/verdict-gate.mjs`）**：将列表符号前缀改为可选，兼容无列表符及加粗行首标签，仍排除正文提及与代码块内伪标签。
+- **红队 Markdown 表格 `| Blocker |` 解析（`src/verdict-gate.mjs`、`src/prompt-profiles.mjs`）**：新增 `parseTableFinding()` 解析表格严重度列，并在 `p2_red_team` 预设提示词明确要求仅填 `[Blocker]/[Concern]/[Suggestion]`。
+- **首轮 `roundNumber` 误传累计消息数（`src/mcp-handlers.mjs`）**：改为按实际外部对话历史 `Math.floor(maxPrevHistoryLen / 2) + 1` 计算辩论轮次（`resetHistory: true` 恒为 `1`），防止首轮盲审被提前短路。
+- **`NaN / Infinity` 绕过轮次门控（`src/verdict-gate.mjs`）**：`evaluateRoundVerdicts` 与 `validateApprovalNote` 统一增加 `!Number.isInteger(Number(roundNumber))` 检查。
+- **未闭合代码围栏伪造终结符/漏洞（`src/verdict-gate.mjs`）**：`FENCED_BLOCK_RE` 扩展匹配未闭合围栏直至文末（fail-closed）。
+- **特殊空白注入绕过与 `Proxy-Authorization` 剥离（`src/prompt-profiles.mjs`、`src/url-guard.mjs`）**：拦截零宽字符、规范化 NBSP 与中文间空白后再校验 `FORBIDDEN_MARKERS`；跨源重定向剥离列表补齐 `Proxy-Authorization`。
+
+### Tests & Notes
+- 新增裸/加粗/表格 `[Blocker]`、未闭合围栏、`NaN` 轮次、NBSP 注入与 `Proxy-Authorization` 回归断言；通过 7/7 独立猴子 fuzz 测试、`npm test` 与 `npm run test:dsh`（10/10）。
+- **说明**：DSH 版本正在开发中（`adapters/dsh/`），后续将持续同步核心策略能力。
+
 ## [0.6.0] - 2026-12-21
 
 ### Added

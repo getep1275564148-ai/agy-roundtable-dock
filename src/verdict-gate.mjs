@@ -10,12 +10,31 @@
  * - Folds duplicate [Concern] items only within the same seatId (adds count).
  */
 
-const FENCED_BLOCK_RE = /```[\s\S]*?```|~~~[\s\S]*?~~~/g;
+const FENCED_BLOCK_RE = /```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g;
 const FINAL_PASS_RE = /^\[(?:VERDICT:\s*PASS|CONSENSUS)\]$/i;
 const FINAL_REVISE_RE = /^\[VERDICT:\s*REVISE\]$/i;
 const FINAL_DECISION_RE = /^\[NEED_USER_DECISION\]$/i;
 const FINAL_INFO_RE = /^\[NEED_INFO\]$/i;
-const FINDING_LINE_RE = /^\s*(?:[-*]|\d+[.)])\s*\[(Blocker|Concern|Suggestion)\]\s*(.+)$/i;
+const FINDING_LINE_RE = /^\s*(?:(?:[-*]|\d+[.)])\s*)?(?:\*\*)?\[(Blocker|Concern|Suggestion)\](?:\*\*)?\s*(.+)$/i;
+const TABLE_SEP_RE = /^\s*\|?[\s:-]+\|[\s|:-]*$/;
+const TABLE_SEV_RE = /^(?:\*\*)?\[?(Blocker|Concern|Suggestion)\]?(?:\*\*)?(?:[（(][^）)]*[）)])?$/i;
+
+function parseTableFinding(line) {
+  const trimmed = String(line || "").trim();
+  if (!trimmed.startsWith("|") || !trimmed.includes("|", 1) || TABLE_SEP_RE.test(trimmed)) return null;
+  const cells = trimmed.replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+  if (cells.length < 2) return null;
+  for (let i = 0; i < cells.length; i += 1) {
+    const m = TABLE_SEV_RE.exec(cells[i]);
+    if (!m) continue;
+    const rawLevel = m[1].toLowerCase();
+    const level = rawLevel === "blocker" ? "Blocker" : rawLevel === "concern" ? "Concern" : "Suggestion";
+    const desc = cells.filter((_, idx) => idx !== i && cells[idx]).join(" | ");
+    if (!desc) return null;
+    return { level, text: desc };
+  }
+  return null;
+}
 
 export function stripCodeFences(text) {
   return String(text || "").replace(FENCED_BLOCK_RE, "\n");
@@ -40,13 +59,16 @@ export function extractTaggedFindings(text, seatId = "seat") {
   const findings = [];
   for (const line of cleaned.split(/\r?\n/)) {
     const m = FINDING_LINE_RE.exec(line);
-    if (!m) continue;
-    const rawLevel = m[1].toLowerCase();
-    const level =
-      rawLevel === "blocker" ? "Blocker" : rawLevel === "concern" ? "Concern" : "Suggestion";
-    const body = m[2].trim();
-    if (!body) continue;
-    findings.push({ seatId: String(seatId || "seat"), level, text: body });
+    if (m) {
+      const rawLevel = m[1].toLowerCase();
+      const level =
+        rawLevel === "blocker" ? "Blocker" : rawLevel === "concern" ? "Concern" : "Suggestion";
+      const body = m[2].trim();
+      if (body) findings.push({ seatId: String(seatId || "seat"), level, text: body });
+      continue;
+    }
+    const tb = parseTableFinding(line);
+    if (tb) findings.push({ seatId: String(seatId || "seat"), level: tb.level, text: tb.text });
   }
   return findings;
 }
@@ -128,7 +150,7 @@ export function evaluateRoundVerdicts({ roundNumber = 1, entries = [] } = {}) {
   } else if (!allPassed) {
     status = "REVISE";
     reason = "尚有席位未给出末行 [VERDICT: PASS] / [CONSENSUS]";
-  } else if (Number(roundNumber) < 2) {
+  } else if (!Number.isInteger(Number(roundNumber)) || Number(roundNumber) < 2) {
     status = "REVISE";
     reason = "首轮盲审不提前短路（需第 2 轮起无未关 [Blocker]）";
   } else {
@@ -156,7 +178,7 @@ export function validateApprovalNote(note, { roundNumber = 1, currentRev = 0, op
   if (!note || typeof note !== "object" || note.agreed !== true) {
     return { ok: false, error: "缺少 agreed: true 确认" };
   }
-  if (Number(roundNumber) < 2) {
+  if (!Number.isInteger(Number(roundNumber)) || Number(roundNumber) < 2) {
     return { ok: false, error: "首轮禁止零复述同意" };
   }
   if (Array.isArray(openBlockers) && openBlockers.length > 0) {

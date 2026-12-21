@@ -1,7 +1,7 @@
 {
   "name": "agy-council",
   "displayName": "圆桌顾问",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "把被忽视的稀缺 Claude 额度用在刀刃上：按需唤起零上下文纯思考原生 Claude 与外部 API 多模型圆桌顾问（盲审 + 随机匿名互辩 + 4 套任务模式 + 5 项自动保存策略开关 + 提示词硬锁）。",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [

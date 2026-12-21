@@ -397,6 +397,10 @@ export async function handleCallExternal(store, args, profileStore = null) {
   const totalSeats = Math.max(targetIds.length, (snap.config.selectedSeats || []).length);
   const nativeOffset = Math.max(0, totalSeats - targetIds.length);
   const sid = snap.activeSessionId;
+  const maxPrevHistoryLen = args.resetHistory
+    ? 0
+    : Math.max(0, ...targetIds.map((extId) => store.getExternalHistory(sid, extId).length));
+  const roundNumber = Math.floor(maxPrevHistoryLen / 2) + 1;
 
   const results = await Promise.allSettled(
     targetIds.map(async (extId, idx) => {
@@ -443,7 +447,6 @@ export async function handleCallExternal(store, args, profileStore = null) {
   const verdictEntries = results
     .filter((r) => r.status === "fulfilled")
     .map((r) => ({ seatId: `ext:${r.value.provider.id}`, label: r.value.provider.label, text: r.value.text }));
-  const roundNumber = latestSnap.session?.roundCount || 1;
   const verdict = evaluateRoundVerdicts({ roundNumber, entries: verdictEntries });
   const crossCheckParams = {
     enabled: Boolean(latestSnap.config.blockerCrossCheck),
