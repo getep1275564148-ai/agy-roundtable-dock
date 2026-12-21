@@ -23,10 +23,14 @@ jobs:
             node: 22
           - os: windows-latest
             node: 22
+          - os: macos-latest
+            node: 22
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - name: Syntax check (node --check)
+        run: node -e "const fs=require('fs'),p=require('path'),cp=require('child_process');const walk=(d)=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(p.join(d,e.name)):(/\.(mjs|js)$/.test(e.name)?[p.join(d,e.name)]:[])):[];for(const f of ['src','dist','scripts','sidecars'].flatMap(walk)){const r=cp.spawnSync(process.execPath,['--check',f],{stdio:'inherit'});if(r.status!==0)process.exit(r.status||1);}"
       - name: Run test suite
         run: npm test

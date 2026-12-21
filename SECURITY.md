@@ -22,18 +22,19 @@ Please do **not** post API keys, tokens, `secrets.json`, or unredacted local pat
    - Gemini 模型拉取使用 `x-goog-api-key` 请求头而非 URL query 参数，降低密钥落入代理/访问日志的风险。
    - 外部响应体流式读取上限为 **2 MB**，防止异常超大响应导致内存耗尽。
    - 错误信息在返回前先截断长度，再通过正则脱敏 `Bearer`、`sk-`、`AIza`、`?key=` 及当前调用密钥明文。
-   - `Base URL` 仅允许 `http://` 或 `https://`。
+   - `Base URL` 仅允许 `http://` 或 `https://`；`src/url-guard.mjs` 提供非回环强制 HTTPS、精确回环匹配（防 `localhost.evil.com`）、禁 `userinfo` 凭据及跨源重定向剥离 `Authorization` 守卫。
 3. **本地回环 CDP 注入边界**
-   - 悬浮 Dock sidecar（`sidecars/dock/cdp-client.mjs`）仅读取本机 `DevToolsActivePort`，强制校验 `ws:` 协议、端口匹配、回环主机名（`127.0.0.1` / `localhost` / `::1`）、路径 `/devtools/page/<targetId>`、无 URL 凭据，且 `target.url` 仅允许 Antigravity/Electron 协议（`vscode-webview:`、`vscode-file:`、`file:`、`app:`、`electron:`）或回环 HTTP/HTTPS。
+   - 悬浮 Dock sidecar（`sidecars/dock/cdp-client.mjs`）仅读取本机 `DevToolsActivePort`，先校验 `/json/version` 浏览器标识（`Chrome/Chromium/Electron/Antigravity`）与 1 MB 响应上限，再强制校验 `ws:` 协议、端口匹配、回环主机名（`127.0.0.1` / `localhost` / `::1`）、路径 `/devtools/page/<targetId>`、无 URL 凭据，且 `target.url` 仅允许 `vscode-webview:`、`vscode-file:` 或回环 HTTP/HTTPS（已移除 `file:`、`app:`、`electron:`）。
    - 注入界面隔离在 Shadow DOM 内；动态内容统一经 HTML 转义；SEP-1865 MCP App `postMessage` 校验 `event.source === window.parent`。
-4. **协议级约束边界说明**
-   - “零工具纯思考”与 `[CONSENSUS]` / `[NEED_USER_DECISION]` 终结目前主要依赖 `SKILL.md` 与内置提示词协议约束，并非独立运行时权限沙箱；结构化 `verdict-gate` 计划于 `v0.4` 落地。
+4. **协议级约束与提示词硬锁边界说明**
+   - “零工具纯思考”与 `[CONSENSUS]` / `[NEED_USER_DECISION]` 终结目前主要依赖 `SKILL.md`、内置提示词首尾双锁常量（`src/prompt-profiles.mjs`）及已落地的结构化判定门卫（`src/verdict-gate.mjs`），并非独立运行时权限沙箱。
+   - 用户自定义提示词仅存纯数据文件 `<dataDir>/prompt-profiles.json`（不触碰 `secrets.json`），保存时硬拒绝控制符、`{{}}` 二次插值与伪造系统/判定标记，运行时仍保留不动点剥离兜底。
 5. **供应商 JSON 插件导入**
    - 仅接受纯数据 JSON（对象、数组或 `{ providers: [...] }`），经过字段清洗与 `http(s)` URL 校验，最多保留 60 条，**不执行任何插件代码**。
 6. **跨进程文件锁与损坏兜底**
-   - `state.json`、`secrets.json` 与 `provider-plugins.json` 共用 `src/file-lock.mjs` 的原子 `mkdir` 锁目录 + 锁内重读-修改-写事务 + Windows `EPERM/EBUSY/EACCES` 重试（仅 `state.json` 保留 `.bak` 读取兜底）。
-6. **零第三方依赖**
-   - 无传递 npm 依赖，降低供应链投毒风险，全部源码可逐文件审计。
+   - `state.json`、`secrets.json`、`provider-plugins.json` 与 `prompt-profiles.json` 共用 `src/file-lock.mjs` 的原子 `mkdir` 锁目录 + 锁内重读-修改-写事务 + Windows `EPERM/EBUSY/EACCES` 重试（`state.json` 留 `.bak` 兜底，`prompt-profiles.json` 重置/损坏保留 `.prev.json`/`.corrupt.json`）。
+7. **零第三方依赖与 CI 安全扫描**
+   - 无传递 npm 依赖（`engines.node >= 20`），CI 覆盖 Ubuntu / Windows / macOS 并包含 `node --check` 与 GitHub 原生 CodeQL 扫描，全部源码可逐文件审计。
 
 ### 明确不在保护范围内（Out of Scope）
 

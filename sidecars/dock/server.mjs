@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { fetchProviderModels, testExternalProvider } from "../../src/external-client.mjs";
 import { formatProbeSummary, probeExternalProvider } from "../../src/provider-probe.mjs";
+import { createPromptProfileStore } from "../../src/prompt-profiles.mjs";
 import { createCouncilStore } from "../../src/state-store.mjs";
 import { createCdpDockClient } from "./cdp-client.mjs";
 
@@ -41,17 +42,22 @@ export function startDockSidecar() {
     } catch {}
   };
   const store = createCouncilStore({ dataDir, pluginRoot: PLUGIN_ROOT });
+  const profileStore = createPromptProfileStore({ dataDir });
+  const storeWithProfiles = {
+    ...store,
+    getSnapshot: (sid) => ({ ...store.getSnapshot(sid), promptProfiles: profileStore.getSnapshot() }),
+  };
   let client = null;
   diagLog("start", `node=${process.version}`);
 
   const buildActionReply = (sessionId, action, ok, error, reqId, extra = {}) => ({
-    ...store.getSnapshot(sessionId),
+    ...storeWithProfiles.getSnapshot(sessionId),
     ...extra,
     _actionResult: { action, ok, error: error || "", reqId: reqId || "" },
   });
 
   client = createCdpDockClient({
-    store,
+    store: storeWithProfiles,
     ownerId,
     onLog: diagLog,
     onInvoke: async (rawPayload) => {
@@ -175,6 +181,22 @@ export function startDockSidecar() {
           }
           return null;
         }
+        if (msg.action === "manageProfiles") {
+          const sub = String(msg.subAction || "").trim();
+          let res = { ok: false, error: `未知策略操作: ${sub}` };
+          if (sub === "select_mode") res = await profileStore.selectMode(String(msg.modeId || "").trim());
+          else if (sub === "update_switches") res = await profileStore.updateSwitches(msg.switches);
+          else if (sub === "update_roles") res = await profileStore.updateCustomRoles(msg.customRoles);
+          else if (sub === "save_prompt") res = await profileStore.savePrompt(msg.promptText);
+          else if (sub === "reset_current") res = await profileStore.resetCurrent();
+          else if (sub === "reset_all") res = await profileStore.resetAll();
+          if (!res.ok) {
+            client?.notifyAll(res.error || "操作失败", true);
+            return buildActionReply(msg.sessionId, "manageProfiles", false, res.error, msg.reqId);
+          }
+          if (sub === "save_prompt") client?.notifyAll("自定义提示词已保存");
+          return buildActionReply(msg.sessionId, "manageProfiles", true, "", msg.reqId);
+        }
         if (msg.action === "control") {
           const res = await store.controlSession({
             sessionId: msg.sessionId,
@@ -184,7 +206,7 @@ export function startDockSidecar() {
           if (!res.ok) { client?.notifyAll(res.error || "操作失败", true); return null; }
           return buildActionReply(msg.sessionId, "control", true, "", msg.reqId);
         }
-        return store.getSnapshot(msg.sessionId);
+        return storeWithProfiles.getSnapshot(msg.sessionId);
       } catch (err) {
         const msgErr = err instanceof Error ? err.message : String(err);
         diagLog("invoke-error", `action=${msg.action} err=${msgErr.slice(0, 180)}`);

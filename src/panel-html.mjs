@@ -3,6 +3,7 @@
  * Syncs compact/standard/detailed density, 2-stage model family -> effort picker,
  * external API-key providers, and multi-model roundtable streams.
  */
+import { PANEL_PROFILES_CSS, PANEL_PROFILES_HTML, PANEL_PROFILES_JS } from "./panel-profiles-ui.mjs";
 import { PANEL_RENDER_JS } from "./panel-render.mjs";
 import { PANEL_BODY, PANEL_CSS, PANEL_HELPER_JS } from "./panel-styles.mjs";
 import { UI_I18N_RUNTIME_JS } from "./ui-i18n.mjs";
@@ -58,6 +59,7 @@ const PANEL_SCRIPT = `
   function rpcNotify(method, params) { postRpc({ jsonrpc: "2.0", method, params: params || {} }); }
   ${PANEL_HELPER_JS}
   ${PANEL_RENDER_JS}
+  ${PANEL_PROFILES_JS}
 
   function showToast(msg, isErr = false) {
     const bar = $("toast-bar");
@@ -200,6 +202,7 @@ const PANEL_SCRIPT = `
     }
 
     renderStreamSection($("stream-card"), density, config, session, sessions, snapshot.activeSessionId, loc);
+    renderProfilesSection(snapshot.promptProfiles, isCompact, loc);
     updatePolling(session.phase);
   }
 
@@ -451,6 +454,7 @@ const PANEL_SCRIPT = `
   });
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
+    if (profilesOpen) { profilesOpen = false; if (currentState) renderState(currentState); $("prof-toggle-btn").focus(); return; }
     if (importOpen) { importOpen = false; if (currentState) renderState(currentState); $("prov-imp-tgl").focus(); return; }
     if (providerOpen) {
       const prevEdit = editingProviderId;
@@ -481,7 +485,7 @@ const PANEL_SCRIPT = `
   async function boot() {
     try {
       const initRes = await rpcRequest("ui/initialize", {
-        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.5.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
+        protocolVersion: "2026-01-26", appInfo: { name: "agy-council", version: "0.6.0" }, appCapabilities: { availableDisplayModes: ["inline"] },
       });
       if (initRes) { hostCapabilities = initRes.hostCapabilities || {}; applyHostContext(initRes.hostContext); }
       if (!hostCapabilities.message) { $("btn-evaluate").classList.add("hidden"); $("btn-execute").classList.add("hidden"); }
@@ -491,19 +495,24 @@ const PANEL_SCRIPT = `
       showToast("面板初始化中：" + (err?.message || "等待宿主"), true);
     }
   }
+  bindProfilesEvents();
   boot();
 })();
 `;
 
 export function renderPanelHtml() {
+  const bodyWithProfiles = PANEL_BODY.replace(
+    '<div class="card" id="metrics-card">',
+    `${PANEL_PROFILES_HTML}\n  <div class="card" id="metrics-card">`
+  );
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>圆桌顾问</title>
-<style>${PANEL_CSS}</style>
+<style>${PANEL_CSS}\n${PANEL_PROFILES_CSS}</style>
 </head>
-<body>${PANEL_BODY}<script>${PANEL_SCRIPT}</script></body>
+<body>${bodyWithProfiles}<script>${PANEL_SCRIPT}</script></body>
 </html>`;
 }

@@ -6,11 +6,13 @@ import {
   PANEL_URI,
   buildToolDefinitions,
   handleCallExternal,
+  handleManageProfiles,
   handleManageProvider,
   makeToolError,
   summarizeSnapshotForModel,
 } from "./mcp-handlers.mjs";
 import { renderPanelHtml } from "./panel-html.mjs";
+import { createPromptProfileStore } from "./prompt-profiles.mjs";
 import { createCouncilStore } from "./state-store.mjs";
 
 export { PANEL_URI };
@@ -38,16 +40,18 @@ function parseCliArgs(argv) {
   }
   const home = os.homedir() || ".";
   return {
-    dataDir: dataDir ? path.resolve(dataDir) : path.join(home, ".gemini", "cache", "agy-council"),
+    dataDir: (dataDir || String(process.env.ROUNDTABLE_DATA_DIR || "").trim()) ? path.resolve(dataDir || String(process.env.ROUNDTABLE_DATA_DIR || "").trim()) : path.join(home, ".gemini", "cache", "agy-council"),
     pluginRoot: pluginRoot ? path.resolve(pluginRoot) : "",
   };
 }
 
 export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
   const store = createCouncilStore({ dataDir, pluginRoot });
+  const profileStore = createPromptProfileStore({ dataDir });
   const tools = buildToolDefinitions();
   const allowedCouncilKeys = new Set(Object.keys(tools[0].inputSchema.properties || {}));
   let cachedHtml = "";
+  const withProfiles = (snap) => (snap && typeof snap === "object" ? { ...snap, promptProfiles: profileStore.getSnapshot() } : snap);
 
   function getHtml() {
     if (!cachedHtml) cachedHtml = renderPanelHtml();
@@ -58,19 +62,26 @@ export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
     const args = rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs) ? rawArgs : {};
 
     if (name === "app_get_state") {
-      const snapshot = store.getSnapshot(args.sessionId);
+      const snapshot = withProfiles(store.getSnapshot(args.sessionId));
       return { content: [{ type: "text", text: summarizeSnapshotForModel(snapshot) }], structuredContent: snapshot };
     }
     if (name === "app_set_config") {
       const res = await store.setConfig(args);
       if (!res.ok) return makeToolError(res.error);
-      return { content: [{ type: "text", text: summarizeSnapshotForModel(res.snapshot) }], structuredContent: res.snapshot };
+      const snapshot = withProfiles(res.snapshot);
+      return { content: [{ type: "text", text: summarizeSnapshotForModel(snapshot) }], structuredContent: snapshot };
     }
-    if (name === "app_manage_provider") return handleManageProvider(store, args);
+    if (name === "app_manage_provider") {
+      const res = await handleManageProvider(store, args);
+      if (res?.structuredContent?.config) res.structuredContent = withProfiles(res.structuredContent);
+      return res;
+    }
+    if (name === "app_manage_profiles") return handleManageProfiles(profileStore, store, args);
     if (name === "app_control") {
       const res = await store.controlSession(args);
       if (!res.ok) return makeToolError(res.error);
-      return { content: [{ type: "text", text: summarizeSnapshotForModel(res.snapshot) }], structuredContent: res.snapshot };
+      const snapshot = withProfiles(res.snapshot);
+      return { content: [{ type: "text", text: summarizeSnapshotForModel(snapshot) }], structuredContent: snapshot };
     }
     if (name !== "council_panel") return makeToolError(`未知工具: ${name}`);
 
@@ -81,7 +92,7 @@ export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
 
     const op = typeof args.op === "string" && args.op.trim() ? args.op.trim() : "get";
     if (op === "get") {
-      const snapshot = store.getSnapshot(args.sessionId);
+      const snapshot = withProfiles(store.getSnapshot(args.sessionId));
       return { content: [{ type: "text", text: summarizeSnapshotForModel(snapshot) }], structuredContent: snapshot };
     }
     if (op === "set_config") {
@@ -117,7 +128,11 @@ export function createCouncilDispatcher({ dataDir, pluginRoot } = {}) {
         structuredContent: res.snapshot,
       };
     }
-    if (op === "call_external") return handleCallExternal(store, args);
+    if (op === "call_external") {
+      const res = await handleCallExternal(store, args, profileStore);
+      if (res?.structuredContent?.config) res.structuredContent = withProfiles(res.structuredContent);
+      return res;
+    }
     if (op === "conclude") {
       const res = await store.concludeSession(args);
       return { content: [{ type: "text", text: summarizeSnapshotForModel(res.snapshot, { note: "会诊已收口休眠" }) }], structuredContent: res.snapshot };

@@ -9,7 +9,9 @@ import path from "node:path";
 import { buildOverlayRuntimeCode } from "./overlay-script.mjs";
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
-const ALLOWED_TARGET_SCHEMES = new Set(["vscode-webview:", "vscode-file:", "file:", "app:", "electron:"]);
+const ALLOWED_TARGET_SCHEMES = new Set(["vscode-webview:", "vscode-file:"]);
+const MAX_CDP_JSON_BYTES = 1024 * 1024;
+const TRUSTED_BROWSER_RE = /\b(?:Chrome|Chromium|Electron|Antigravity)\//i;
 const BINDING_NAME = "__agyCouncilInvoke";
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
@@ -98,8 +100,14 @@ function fetchJsonLoopback(port, urlPath, timeoutMs = 2500) {
           return;
         }
         let body = "";
+        let bytes = 0;
         res.setEncoding("utf8");
         res.on("data", (chunk) => {
+          bytes += Buffer.byteLength(chunk, "utf8");
+          if (bytes > MAX_CDP_JSON_BYTES) {
+            req.destroy(new Error("CDP JSON response exceeded size limit"));
+            return;
+          }
           body += chunk;
         });
         res.on("end", () => {
@@ -116,6 +124,10 @@ function fetchJsonLoopback(port, urlPath, timeoutMs = 2500) {
       req.destroy(new Error("timeout"));
     });
   });
+}
+
+export function isTrustedBrowserVersion(info) {
+  return Boolean(info && typeof info.Browser === "string" && TRUSTED_BROWSER_RE.test(info.Browser));
 }
 
 export function createCdpDockClient({ store, ownerId = Date.now(), onInvoke, onLog } = {}) {
@@ -245,6 +257,8 @@ export function createCdpDockClient({ store, ownerId = Date.now(), onInvoke, onL
     }
     for (const port of ports) {
       try {
+        const versionInfo = await fetchJsonLoopback(port, "/json/version");
+        if (!isTrustedBrowserVersion(versionInfo)) continue;
         const targets = await fetchJsonLoopback(port, "/json/list");
         const pages = filterLoopbackPageTargets(targets, port);
         if (pages.length > 0) return pages;
@@ -329,7 +343,7 @@ export function createCdpDockClient({ store, ownerId = Date.now(), onInvoke, onL
         try {
           await evaluate(
             entry,
-            `globalThis.__agyCouncilDock?.owner === ${ownerId} && globalThis.__agyCouncilDock.dispose()`
+            `globalThis.__agyCouncilDock?.owner === ${JSON.stringify(ownerId)} && globalThis.__agyCouncilDock.dispose()`
           );
         } finally {
           retire(id);

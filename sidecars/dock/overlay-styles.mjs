@@ -1,3 +1,5 @@
+import { OVERLAY_PROFILES_HTML } from "./overlay-profiles.mjs";
+
 /**
  * Browser-inlined Shadow DOM CSS builder for the floating composer dock drawer.
  * Exported as a runtime JS snippet so buildOverlayRuntimeCode embeds it directly inside the browser IIFE.
@@ -5,9 +7,13 @@
 
 export const OVERLAY_CSS_RUNTIME_FN = `const buildOverlayCss = ({ width, bg, card, fg, muted, bd }) =>
   ".win{position:fixed;width:" + width + "px;max-width:calc(100vw - 24px);max-height:76vh;display:flex;flex-direction:column;gap:8px;padding:11px;border-radius:12px;background:" + bg + ";color:" + fg + ";border:1px solid " + bd + ";box-shadow:0 16px 42px rgba(0,0,0,0.45);backdrop-filter:blur(16px);font-size:12px;line-height:1.45;pointer-events:auto;overflow-y:auto;transition:width 180ms cubic-bezier(0.22,1,0.36,1);}" +
-  ".drag-hdr{cursor:grab;user-select:none;touch-action:none;}" +
+  ".drag-hdr{cursor:grab;user-select:none;touch-action:none;flex-wrap:nowrap;gap:6px;}" +
   ".drag-hdr.dragging{cursor:grabbing;}" +
-  ".drag-grip{opacity:0.45;font-size:11px;letter-spacing:-1px;}" +
+  ".drag-grip{opacity:0.45;font-size:11px;letter-spacing:-1px;flex-shrink:0;}" +
+  ".hdr-l{display:inline-flex;align-items:center;gap:5px;min-width:0;overflow:hidden;flex:1 1 auto;white-space:nowrap;}" +
+  ".hdr-r{display:inline-flex;align-items:center;gap:3px;flex-shrink:0;white-space:nowrap;}" +
+  "#d-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}#d-phase{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:96px;}" +
+  "#d-den button{padding:2px 6px;font-size:11px;min-width:34px;}#d-lang{min-width:26px;text-align:center;}" +
   ".row{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;}" +
   ".card{background:" + card + ";border:1px solid " + bd + ";border-radius:9px;padding:8px 10px;}" +
   ".seg{display:inline-flex;background:" + bg + ";border:1px solid " + bd + ";border-radius:7px;padding:2px;gap:2px;}" +
@@ -44,6 +50,7 @@ export const OVERLAY_CSS_RUNTIME_FN = `const buildOverlayCss = ({ width, bg, car
   ".fold{display:grid;grid-template-rows:0fr;opacity:0;margin-top:0;pointer-events:none;transition:grid-template-rows 210ms cubic-bezier(0.22,1,0.36,1),opacity 160ms ease,margin-top 210ms cubic-bezier(0.22,1,0.36,1);}" +
   ".fold.open{grid-template-rows:1fr;opacity:1;margin-top:7px;pointer-events:auto;}" +
   ".fold-in{overflow:hidden;min-height:0;}" +
+  ".fold.open>.fold-in{overflow:visible;}" +
   ".eff-bar{display:inline-flex;align-items:center;justify-content:flex-start;gap:7px;padding:5px 7px;border-radius:7px;background:" + bg + ";border:1px solid " + bd + ";max-width:100%;flex-wrap:wrap;transition:margin-left 160ms cubic-bezier(0.22,1,0.36,1);}" +
   ".c-sub-txt{max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:inline-block;}" +
   ".stats{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;text-align:center;margin-top:6px;}" +
@@ -58,21 +65,23 @@ export const OVERLAY_CSS_RUNTIME_FN = `const buildOverlayCss = ({ width, bg, car
 export const OVERLAY_SHELL_HTML = `'<style id="d-sty"></style>' +
   '<div class="win" id="d-win" role="dialog" aria-modal="false" aria-label="圆桌顾问控制面板" tabindex="-1">' +
   '  <div class="row drag-hdr" id="d-hdr" title="按住拖动位置，双击恢复默认">' +
-  '    <div class="row" style="gap:6px;"><span class="drag-grip">⋮⋮</span><b id="d-title">✦ 圆桌顾问</b><span id="d-phase" style="font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid #94a3b8;color:#94a3b8;">待命中</span></div>' +
-  '    <div class="row" style="gap:4px;">' +
+  '    <div class="hdr-l"><span class="drag-grip">⋮⋮</span><b id="d-title">✦ 圆桌顾问</b><span id="d-phase" style="font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid #94a3b8;color:#94a3b8;">待命中</span></div>' +
+  '    <div class="hdr-r">' +
   '      <div class="seg" id="d-den" role="group" aria-label="面板密度">' + ["compact:极简", "standard:标准", "detailed:完整"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-d="' + k + '" aria-pressed="false">' + v + "</button>"; }).join("") + "</div>" +
   '      <button type="button" id="d-lang" class="ib" title="切换界面语言 / Switch to English" aria-label="切换为英文界面">EN</button>' +
+  '      <button type="button" id="d-cfg" class="ib" title="提示词与辩论策略" aria-label="提示词与辩论策略" aria-expanded="false" aria-controls="d-prof-fold">⚙</button>' +
   '      <button type="button" id="d-pin" class="ib" title="固定浮窗" aria-label="固定浮窗" aria-pressed="false">📌</button>' +
   '      <button type="button" id="d-cls" class="ib" title="关闭" aria-label="关闭圆桌顾问面板">✕</button>' +
   "    </div>" +
   "  </div>" +
+  ${JSON.stringify(OVERLAY_PROFILES_HTML)} +
   '  <div class="card">' +
   '    <div class="seg full" id="d-mode" role="group" aria-label="介入档位">' + ["off:关闭", "guided:询问", "auto:自动"].map((x) => { const [k, v] = x.split(":"); return '<button type="button" data-m="' + k + '" aria-pressed="false">' + v + "</button>"; }).join("") + "</div>" +
   '    <div class="hint" id="d-mhint" style="margin-top:5px;"></div>' +
   '    <div class="seg two" id="d-cad" role="group" aria-label="推进节奏" style="margin-top:6px;">' +
   [["auto_consensus", "自动多轮（辩至共识）"], ["step_manual", "手动逐轮（逐轮拍板）"]].map(([k, v]) => '<button type="button" data-c="' + k + '" aria-pressed="false">' + v + "</button>").join("") +
   "    </div>" +
-  '    <div class="row" style="margin-top:7px;"><span class="hint" id="d-seats-hint">参会席位（点左侧开关 · 点右侧选强度）</span><button type="button" class="btn" id="d-ptgl" aria-expanded="false" aria-controls="d-prov-fold">+ API 模型</button></div>' +
+  '    <div class="row" style="margin-top:7px;"><span style="display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;"><span class="hint" id="d-seats-hint">参会席位（点左侧开关 · 点右侧选强度）</span><span id="dp-rec" style="font-size:10.5px;padding:1px 6px;border-radius:999px;border:1px solid rgba(148,163,184,0.3);color:#94a3b8;white-space:nowrap;">推荐 2–3 席</span></span><button type="button" class="btn" id="d-ptgl" aria-expanded="false" aria-controls="d-prov-fold">+ API 模型</button></div>' +
   '    <div class="chips" id="d-seats"></div>' +
   '    <div class="fold" id="d-eff-fold" aria-hidden="true"><div class="fold-in" id="d-eff-in"></div></div>' +
   '    <div class="fold" id="d-prov-fold" aria-hidden="true"><div class="fold-in"><div class="form" id="d-pform">' +
@@ -143,13 +152,29 @@ export const OVERLAY_HELPERS_RUNTIME_FN = `
       }
       return null;
     };
-    const findFooterLeft = () => {
-      for (const el of document.querySelectorAll('.agy-composer-footer > div:first-child')) {
-        if (el.closest(NON_MAIN)) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) return el;
+    const findFastAnchorRect = (box) => {
+      if (!box || typeof box.getBoundingClientRect !== "function") return null;
+      const br = box.getBoundingClientRect();
+      const midY = br.top + br.height * 0.45;
+      const minX = br.left + br.width * 0.45;
+      let best = null;
+      if (typeof box.querySelector === "function") {
+        const footerR = box.querySelector('.agy-composer-footer > div:last-child');
+        const fr = footerR && typeof footerR.getBoundingClientRect === "function" ? footerR.getBoundingClientRect() : null;
+        if (fr && fr.width > 0 && fr.height > 0 && fr.left >= minX && fr.top >= midY && fr.height <= 48) best = fr;
       }
-      return null;
+      if (typeof box.querySelectorAll === "function") {
+        for (const b of box.querySelectorAll('button, [role="button"]')) {
+          if (b.closest && b.closest(NON_MAIN)) continue;
+          const r = b.getBoundingClientRect();
+          if (!r || r.width <= 0 || r.height <= 0 || r.height > 44 || r.top < midY || r.left < minX) continue;
+          const t = String(b.textContent || "").trim();
+          if (/^(?:极速|标准|平衡|严谨|安全|询问|自动|每次|(?:Turbo|Fast|Standard|Balanced|Safe|Strict)\b)/i.test(t)) {
+            if (!best || r.left < best.left) best = r;
+          }
+        }
+      }
+      return best;
     };
     const copyText = async (text) => {
       try { await navigator.clipboard.writeText(text); return true; } catch {

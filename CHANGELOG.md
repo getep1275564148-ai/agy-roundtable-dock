@@ -2,6 +2,33 @@
 
 All notable changes to `agy-roundtable-dock` are documented in this file.
 
+## [0.6.0] - 2026-12-21
+
+### Added
+- **4 套差异化任务模式与自定义策略系统（`src/prompt-profiles.mjs`）**：
+  - 内置 4 套冻结预设：`盲审决策（选型拍板）`、`红队拆解（上线审风险）`、`事实核验（查文档与报错）`、`分维并行（复杂架构调研）`（已移除 `（默认）` 后缀，均附中文/英文悬浮说明）。
+  - 5 项自动保存辩论开关：`匿名互辩`、`角色/维度分工`（关闭 / 自动池 / 自定义 1–8 项，含超额跨维补盲与防隧道视野条款）、`交叉讨论`（按需 / 强制 1 轮 / 关闭）、`定向补充`、`主模型参与`；偏离预设自动切换为「自定义」并记住 `lastCustomSnapshot`。
+  - **单文本框手动保存提示词编辑器**：运行期始终强制包裹代码级首尾硬锁（UI 不渲染只读硬锁区）；保存时硬拒绝控制符、`{{}}` 二次插值及伪造系统/判定标记，运行期附带不动点剥离兜底；支持单模式恢复默认与全部初始化（写入 `.prev.json` 备份，文件损坏自动留存 `.corrupt.json` 并回落出厂）。
+- **双端右上角 `⚙` 设置抽屉与交互升级（`src/panel-profiles-ui.mjs`、`sidecars/dock/overlay-profiles.mjs`）**：
+  - 浮窗（`#d-cfg`）与侧栏（`#prof-toggle-btn`）右上角统一提供 `⚙` 设置按钮（支持 `Escape` 收起）；
+  - 4 套任务模式由原生 `<select>` 升级为 **2×2 卡片按钮 + 悬浮特点弹窗**，避免系统下拉无法展示说明；
+  - 5 项开关旁常驻 `i` 风险提示图标（安全态低对比中性、风险态琥珀黄），悬浮仅说明对应开启/关闭导致的后果；移除重复的原生 `title` 白色系统提示框；
+  - 「推荐 X–Y 席」徽标移至「参会席位」右侧（收起设置面板也实时同步）；
+  - 顶栏锁定单行（`flex-wrap: nowrap`，精简 `Lite / Std / Full` 与 `Sleep · 0`），实现 **`中 ↔ EN` 零高度跳动**。
+- **SSE 流式聚合（`src/sse-aggregate.mjs`）与 DSH 适配器套件（`adapters/dsh/`）**：
+  - `src/external-client.mjs` 接入零依赖 SSE 流聚合器（处理 UTF-8 分片、心跳、CRLF/LF、`[DONE]`、截断检测及 HTTP 400 自动回退）；
+  - 新增 `adapters/dsh/`（12 文件，`npm run test:dsh` 10/10 通过），提供敏感文件拦截、动态反引号围栏 `fenceFor`、版本绑定审批协议与独立 MCP 入口。
+- **安全加固与 CI 扩展**：
+  - `sidecars/dock/cdp-client.mjs` 收窄 `target.url` 白名单至 `vscode-webview:` / `vscode-file:` 与回环 HTTP/HTTPS（移除 `file:`、`app:`、`electron:`），新增 `/json/version` 浏览器标识校验与 `1 MB` 响应上限；
+  - 新增独立 `src/url-guard.mjs`（非回环强制 HTTPS、精确回环主机匹配、禁 `userinfo`、跨源重定向剥离 `Authorization`）；
+  - `engines.node` 升至 `>= 20.0.0`；CI 矩阵补齐 `macos-latest / Node 22` 与 `node --check` 语法门禁；新增 GitHub 原生 `.github/workflows/codeql.yml`（`security-extended`）；更新 `SECURITY.md`。
+
+### Fixed
+- **底栏圆桌胶囊左右横跳修复**：不再向 `.agy-composer-footer` DOM 内插节点，改由 `findFastAnchorRect(box)` 精准读取右下角「极速」等模式按钮左边缘，以 `position: fixed` 固定贴齐其左侧 `8px` 并垂直居中（含中文正则边界修复与瞬态保持原位防抖）。
+
+### Docs
+- 全面重写 `README.md` 与 `README_EN.md`，补充项目核心定位（利用被忽视的稀缺 Claude 额度做高性价比思考审查）、实测数据与工程指标、4 套任务模式与 5 项开关详解及 DSH 适配器说明。
+
 ## [0.5.0] - 2026-12-19
 
 ### Added
