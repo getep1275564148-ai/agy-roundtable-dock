@@ -3,7 +3,7 @@
 面向 **DeepSeek Harness (DSH 0.2.x)** 的零依赖 MCP stdio 适配层，复用 `agy-roundtable-dock` 核心多模型圆桌引擎，彻底解耦 IDE 浮窗与 CDP 侧车。
 
 ## 快速接入（推荐：Cordis Patch）
-1. 确认本机已安装 Node.js 18+（零第三方依赖，无需 `npm install`）。
+1. 确认本机已安装 Node.js 20+（零第三方依赖，无需 `npm install`）。
 2. 自动写入 DSH Web Profile 的 `cordis.patch.yml`（会先自动备份原文件）：
    ```bash
    node adapters/dsh/install-dsh.mjs install --profile web

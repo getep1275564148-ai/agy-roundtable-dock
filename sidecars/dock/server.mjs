@@ -31,15 +31,19 @@ export function startDockSidecar() {
   const diagPath = path.join(dataDir, "dock-diag.log");
   const ownerId = Date.now();
   const diagLog = (event, detail = "") => {
+    let fd = null;
     try {
       fsSync.mkdirSync(dataDir, { recursive: true });
-      try {
-        const st = fsSync.statSync(diagPath);
-        if (st.size > 256 * 1024) fsSync.writeFileSync(diagPath, "", "utf8");
-      } catch {}
+      fd = fsSync.openSync(diagPath, "a+");
+      const st = fsSync.fstatSync(fd);
+      if (st.size > 256 * 1024) fsSync.ftruncateSync(fd, 0);
       const line = `${new Date().toISOString()} pid=${process.pid} ppid=${process.ppid} owner=${ownerId} ${event}${detail ? ` ${detail}` : ""}\n`;
-      fsSync.appendFileSync(diagPath, line, "utf8");
-    } catch {}
+      fsSync.writeSync(fd, line, null, "utf8");
+    } catch {} finally {
+      if (fd !== null) {
+        try { fsSync.closeSync(fd); } catch {}
+      }
+    }
   };
   const store = createCouncilStore({ dataDir, pluginRoot: PLUGIN_ROOT });
   const profileStore = createPromptProfileStore({ dataDir });

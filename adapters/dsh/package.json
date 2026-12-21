@@ -6,7 +6,7 @@
   "description": "Zero-dependency multi-model roundtable advisor MCP bundle for DeepSeek Harness (DSH).",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "dsh": {
     "bundle": {

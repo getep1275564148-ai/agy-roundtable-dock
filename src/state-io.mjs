@@ -130,22 +130,22 @@ export function createStatePersistence({ resolvedDataDir, resolvedPluginRoot }) 
   }
 
   function reloadIfChangedSync(state, force = false) {
-    let stat;
+    let fd = null;
     try {
-      stat = fsSync.statSync(statePath);
-    } catch {
-      if (force && fsSync.existsSync(backupPath)) {
-        try { applyParsedState(state, JSON.parse(fsSync.readFileSync(backupPath, "utf8"))); } catch {}
-      }
-      return;
-    }
-    const sig = `${stat.mtimeMs}:${stat.size}`;
-    if (!force && sig === lastLoadedSig) return;
-    try {
-      const parsed = JSON.parse(fsSync.readFileSync(statePath, "utf8"));
+      fd = fsSync.openSync(statePath, "r");
+      const stat = fsSync.fstatSync(fd);
+      const sig = `${stat.mtimeMs}:${stat.size}`;
+      if (!force && sig === lastLoadedSig) return;
+      const parsed = JSON.parse(fsSync.readFileSync(fd, "utf8"));
       if (applyParsedState(state, parsed)) lastLoadedSig = sig;
     } catch {
-      try { applyParsedState(state, JSON.parse(fsSync.readFileSync(backupPath, "utf8"))); } catch {}
+      if (force || fd !== null) {
+        try { applyParsedState(state, JSON.parse(fsSync.readFileSync(backupPath, "utf8"))); } catch {}
+      }
+    } finally {
+      if (fd !== null) {
+        try { fsSync.closeSync(fd); } catch {}
+      }
     }
   }
 

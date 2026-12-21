@@ -78,28 +78,44 @@ function parseArgs(argv) {
   return { cmd, profile, dshHome, dataDir };
 }
 
+function writeFileAtomically(filePath, content) {
+  const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, content, "utf8");
+  fs.renameSync(tmpPath, filePath);
+}
+
+function readTextIfPresent(filePath) {
+  try {
+    return fs.readFileSync(filePath, "utf8");
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
 export function installToCordisPatch(opts = {}) {
   const target = resolvePatchFilePath(opts);
   const skillTarget = resolveSkillInstallPath(opts);
   const block = buildCordisPatchBlock({ dataDir: opts.dataDir });
 
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  const existing = fs.existsSync(target) ? fs.readFileSync(target, "utf8") : "";
+  const existing = readTextIfPresent(target) || "";
   let alreadyInstalled = false;
   if (existing.includes("id: mcp-agy-council")) {
     alreadyInstalled = true;
   } else {
     if (existing.trim()) {
-      fs.writeFileSync(`${target}.bak.${Date.now()}`, existing, "utf8");
+      writeFileAtomically(`${target}.bak.${Date.now()}`, existing);
     }
     const next = existing.trim() ? `${existing.trimEnd()}\n\n${block}` : block;
-    fs.writeFileSync(target, next, "utf8");
+    writeFileAtomically(target, next);
   }
 
   let skillInstalled = false;
-  if (fs.existsSync(SKILL_SRC)) {
+  const skillContent = readTextIfPresent(SKILL_SRC);
+  if (skillContent !== null) {
     fs.mkdirSync(path.dirname(skillTarget), { recursive: true });
-    fs.copyFileSync(SKILL_SRC, skillTarget);
+    writeFileAtomically(skillTarget, skillContent);
     skillInstalled = true;
   }
 
@@ -110,18 +126,18 @@ export function uninstallFromCordisPatch(opts = {}) {
   const target = resolvePatchFilePath(opts);
   const skillTarget = resolveSkillInstallPath(opts);
   let patchRemoved = false;
-  if (fs.existsSync(target)) {
-    const existing = fs.readFileSync(target, "utf8");
+  const existing = readTextIfPresent(target);
+  if (existing !== null) {
     const markerRe = new RegExp(`\\n?${BLOCK_START}[\\s\\S]*?${BLOCK_END}\\n?`, "g");
     if (markerRe.test(existing)) {
-      fs.writeFileSync(`${target}.bak.${Date.now()}`, existing, "utf8");
+      writeFileAtomically(`${target}.bak.${Date.now()}`, existing);
       const cleaned = existing.replace(markerRe, "\n").trim();
-      fs.writeFileSync(target, cleaned ? `${cleaned}\n` : "", "utf8");
+      writeFileAtomically(target, cleaned ? `${cleaned}\n` : "");
       patchRemoved = true;
     }
   }
   let skillRemoved = false;
-  if (fs.existsSync(skillTarget)) {
+  if (readTextIfPresent(skillTarget) !== null) {
     fs.rmSync(path.dirname(skillTarget), { recursive: true, force: true });
     skillRemoved = true;
   }

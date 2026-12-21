@@ -3,7 +3,7 @@
 Zero-dependency MCP stdio adapter layer for **DeepSeek Harness (DSH 0.2.x)**. Reuses the `agy-roundtable-dock` multi-model roundtable core without any IDE floating dock or CDP sidecar.
 
 ## Quick Setup (Recommended: Cordis Patch)
-1. Ensure Node.js 18+ is installed (zero third-party dependencies, no `npm install` needed).
+1. Ensure Node.js 20+ is installed (zero third-party dependencies, no `npm install` needed).
 2. Automatically append the `@deepseek-ai/dsh-mcp-client` row into your DSH profile's `cordis.patch.yml` (creates a timestamped backup first):
    ```bash
    node adapters/dsh/install-dsh.mjs install --profile web

@@ -86,13 +86,17 @@ async function snapshotDir(dir) {
   const files = await listFilesRecursive(dir);
   const snaps = [];
   for (const file of files) {
+    let fh = null;
     try {
-      const stat = await fs.stat(file);
-      const data = await fs.readFile(file);
+      fh = await fs.open(file, "r");
+      const stat = await fh.stat();
+      const data = await fh.readFile();
       const hash = crypto.createHash("sha256").update(data).digest("hex");
       snaps.push({ file, mtimeMs: stat.mtimeMs, hash });
     } catch {
       // Ignore transient/locked files outside our control
+    } finally {
+      if (fh) await fh.close().catch(() => {});
     }
   }
   return snaps;
