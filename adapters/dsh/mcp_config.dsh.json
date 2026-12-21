@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "agy-council": {
+      "command": "node",
+      "args": [
+        "<REPO_ROOT>/adapters/dsh/dsh-mcp-entry.mjs"
+      ],
+      "env": {
+        "ROUNDTABLE_DATA_DIR": "<OPTIONAL_CUSTOM_DATA_DIR>"
+      }
+    }
+  }
+}

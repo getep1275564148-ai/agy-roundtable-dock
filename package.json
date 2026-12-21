@@ -1,15 +1,18 @@
 {
   "name": "agy-roundtable-dock",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "description": "Zero-dependency multi-model roundtable advisor plugin for Google Antigravity 2.0 with floating composer dock and SEP-1865 side-pane UI.",
   "license": "MIT",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.0.0"
   },
   "scripts": {
     "test": "node test/run-tests.mjs",
+    "test:dsh": "node --test adapters/dsh/test/dsh-adapter.test.mjs",
+    "dsh:install": "node adapters/dsh/install-dsh.mjs",
+    "dsh:panel": "node adapters/dsh/dsh-panel-server.mjs",
     "plugin:install": "node scripts/install.mjs install",
     "plugin:doctor": "node scripts/install.mjs doctor",
     "plugin:status": "node scripts/install.mjs status",

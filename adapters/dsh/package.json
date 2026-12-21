@@ -1,0 +1,16 @@
+{
+  "name": "agy-roundtable-dsh",
+  "version": "0.6.0-draft",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency multi-model roundtable advisor MCP bundle for DeepSeek Harness (DSH).",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

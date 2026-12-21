@@ -6,6 +6,7 @@
 import crypto from "node:crypto";
 import { UI_I18N_RUNTIME_JS } from "../../src/ui-i18n.mjs";
 import { OVERLAY_A11Y_RUNTIME_FN, OVERLAY_I18N_SYNC_RUNTIME_FN, OVERLAY_PROVIDER_FORM_RUNTIME_FN } from "./overlay-helpers.mjs";
+import { OVERLAY_PROFILES_CSS_FN, OVERLAY_PROFILES_RUNTIME_FN } from "./overlay-profiles.mjs";
 import { OVERLAY_CSS_RUNTIME_FN, OVERLAY_HELPERS_RUNTIME_FN, OVERLAY_SHELL_HTML } from "./overlay-styles.mjs";
 
 export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilInvoke" } = {}) {
@@ -19,14 +20,16 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
 
     ${UI_I18N_RUNTIME_JS}
     ${OVERLAY_CSS_RUNTIME_FN}
+    ${OVERLAY_PROFILES_CSS_FN}
     ${OVERLAY_HELPERS_RUNTIME_FN}
     ${OVERLAY_A11Y_RUNTIME_FN}
     ${OVERLAY_I18N_SYNC_RUNTIME_FN}
     ${OVERLAY_PROVIDER_FORM_RUNTIME_FN}
+    ${OVERLAY_PROFILES_RUNTIME_FN}
 
     let disposed = false, btnHost = null, drawerHost = null, pinned = false;
-    let lastState = null, lastBtnSig = "", lastDrawerSig = "", lastCssKey = "", toastText = "", toastErr = false, toastTimer = null;
-    let activeFamily = "", activeExtId = "", providerOpen = false, importOpen = false, editingProviderId = "", rafPending = false;
+    let lastState = null, lastBtnSig = "", lastBtnPos = "", lastDrawerSig = "", lastCssKey = "", toastText = "", toastErr = false, toastTimer = null;
+    let activeFamily = "", activeExtId = "", providerOpen = false, importOpen = false, profilesOpen = false, editingProviderId = "", rafPending = false;
     let dragPos = loadDragPos(), formModels = [], reqSeq = 0, lastFetchReqId = "", pendingSaveReq = "", prevExtModel = null;
     const lastPresetsSig = { v: "" }, famEffortMem = {};
 
@@ -112,13 +115,13 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const wr = win.getBoundingClientRect();
       const winW = (wr && wr.width > 0) ? wr.width : 392;
       const anchorTop = boxRect && boxRect.height > 0 ? boxRect.top : (btnRect ? btnRect.top : window.innerHeight - 90);
-      const prefLeft = btnRect && btnRect.width > 0 ? btnRect.left - 12 : (window.innerWidth / 2 - winW / 2);
+      const prefLeft = boxRect && boxRect.width > 0 ? boxRect.right - winW : (btnRect && btnRect.width > 0 ? btnRect.right - winW : window.innerWidth - winW - 12);
       applyWinPos(win, { left: prefLeft, bottom: Math.max(12, window.innerHeight - anchorTop + 10) });
     };
     const closeDrawer = (restoreFocus = false) => {
       if (drawerHost) { drawerHost.remove(); drawerHost = null; }
       lastDrawerSig = ""; lastCssKey = ""; lastPresetsSig.v = "";
-      activeFamily = ""; activeExtId = ""; providerOpen = false; importOpen = false; editingProviderId = "";
+      activeFamily = ""; activeExtId = ""; providerOpen = false; importOpen = false; profilesOpen = false; editingProviderId = "";
       document.removeEventListener("pointerdown", onDocDown, true);
       document.removeEventListener("keydown", onDocKey, true);
       if (restoreFocus) focusPillButton(btnHost);
@@ -134,6 +137,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const sr = drawerHost.shadowRoot;
       if (ev.key === "Tab") { trapDrawerTabKey(ev, sr); return; }
       if (ev.key !== "Escape") return;
+      if (profilesOpen) { profilesOpen = false; lastDrawerSig = ""; renderDrawer(); sr.getElementById("d-cfg")?.focus?.(); return; }
       if (importOpen) { importOpen = false; lastDrawerSig = ""; renderDrawer(); sr.getElementById("p-imp-tgl")?.focus?.(); return; }
       if (providerOpen) { providerOpen = false; editingProviderId = ""; lastDrawerSig = ""; renderDrawer(); sr.getElementById("d-ptgl")?.focus?.(); return; }
       if (activeFamily || activeExtId) {
@@ -313,28 +317,43 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       };
       bindProviderFormControls(root, uiCtx);
       bindActionButtons(root, uiCtx);
+      bindDockProfiles(root, { invoke, notify, t: tt, getPP: () => lastState?.promptProfiles, toggleProfiles: () => { profilesOpen = !profilesOpen; lastDrawerSig = ""; renderDrawer(); } });
     };
 
     const renderButton = () => {
       if (disposed) return;
-      const footer = findFooterLeft();
-      const box = footer ? null : findComposerBox();
-      if (!footer && !box) return;
+      const box = findComposerBox();
+      if (!box) return;
       if (!btnHost || !btnHost.isConnected) {
         btnHost = document.createElement("div");
         btnHost.id = "agy-council-dock-btn";
         btnHost.attachShadow({ mode: "open" });
         lastBtnSig = "";
+        lastBtnPos = "";
       }
-      if (footer) {
-        if (btnHost.parentElement !== footer) {
-          btnHost.style.cssText = "display:inline-flex;align-items:center;margin-left:6px;position:relative;z-index:20;";
-          footer.appendChild(btnHost);
+      if (btnHost.parentElement !== document.documentElement) {
+        document.documentElement.appendChild(btnHost);
+        lastBtnPos = "";
+      }
+      const r = box.getBoundingClientRect();
+      const anchor = findFastAnchorRect(box);
+      let topPx, rightPx;
+      if (anchor) {
+        topPx = Math.max(8, Math.round(anchor.top + anchor.height / 2 - 12.5));
+        rightPx = Math.max(8, Math.round(window.innerWidth - anchor.left + 8));
+      } else if (!lastBtnPos) {
+        topPx = Math.max(8, Math.round(r.top - 32));
+        rightPx = Math.max(8, Math.round(window.innerWidth - r.right));
+      } else {
+        topPx = null;
+        rightPx = null;
+      }
+      if (topPx !== null && rightPx !== null) {
+        const posKey = topPx + ":" + rightPx;
+        if (posKey !== lastBtnPos) {
+          lastBtnPos = posKey;
+          btnHost.style.cssText = "position:fixed;z-index:2147483640;top:" + topPx + "px;right:" + rightPx + "px;left:auto;display:inline-flex;align-items:center;";
         }
-      } else if (box) {
-        if (btnHost.parentElement !== document.documentElement) document.documentElement.appendChild(btnHost);
-        const r = box.getBoundingClientRect();
-        btnHost.style.cssText = "position:fixed;z-index:2147483640;top:" + Math.max(8, Math.round(r.top - 32)) + "px;left:" + Math.max(12, Math.round(r.right - 135)) + "px;";
       }
       const cfg = getCfg();
       const sess = getSess();
@@ -382,7 +401,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       const cadence = cfg.cadence || "auto_consensus";
       const isCompact = density === "compact";
       const dark = isDark();
-      const sig = buildDrawerSig(dark, cfg, sess, pinned, [activeFamily, activeExtId, providerOpen, importOpen, editingProviderId, toastText, toastErr]);
+      const sig = buildDrawerSig(dark, cfg, sess, pinned, [activeFamily, activeExtId, providerOpen, importOpen, profilesOpen, editingProviderId, toastText, toastErr, lastState?.promptProfiles]);
       if (sig === lastDrawerSig) return;
       lastDrawerSig = sig;
 
@@ -396,10 +415,11 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
           const muted = dark ? "#94a3b8" : "#64748b";
           const bd = dark ? "rgba(148,163,184,0.22)" : "rgba(15,23,42,0.14)";
           const width = density === "compact" ? 316 : density === "detailed" ? 472 : 392;
-          root.getElementById("d-sty").textContent = buildOverlayCss({ width, bg, card, fg, muted, bd });
+          root.getElementById("d-sty").textContent = buildOverlayCss({ width, bg, card, fg, muted, bd }) + buildProfilesCss({ bg, fg, muted, bd });
         }
 
         applyDockLocale(root, loc);
+        renderDockProfiles(root, lastState?.promptProfiles, loc, profilesOpen);
         const [, pCol] = PHASE_MAP[sess.phase] || PHASE_MAP.IDLE;
         const phEl = root.getElementById("d-phase");
         phEl.textContent = uiT(loc, "phase" + (PHASE_MAP[sess.phase] ? sess.phase : "IDLE"));
@@ -541,6 +561,7 @@ export function buildOverlayRuntimeCode({ ownerId, bindingName = "__agyCouncilIn
       owner: OWNER,
       updateState: (snap) => {
       const ar = snap && snap._actionResult;
+      if (ar && ar.action === "manageProfiles" && !ar.ok) { const pe = drawerHost?.shadowRoot?.getElementById("dp-err"); if (pe) { pe.textContent = ar.error || ""; pe.className = ar.error ? "perr" : "perr hidden"; } }
       if (ar && ar.action === "saveProvider" && pendingSaveReq && ar.reqId === pendingSaveReq) { pendingSaveReq = ""; if (ar.ok) { const pk = drawerHost?.shadowRoot?.getElementById("p-key"); if (pk) pk.value = ""; providerOpen = false; importOpen = false; editingProviderId = ""; } }
       if (ar && ar.action === "switchExtModel") { if (!ar.ok && prevExtModel && snap.config?.externalProviders) { const ep = snap.config.externalProviders.find((x) => x.id === prevExtModel.id); if (ep) { ep.modelId = prevExtModel.modelId; if (prevExtModel.effort) ep.effort = prevExtModel.effort; } } prevExtModel = null; }
       if (snap && Array.isArray(snap.fetchedModels) && snap.fetchedSource !== "tray" && (!lastFetchReqId || !snap.fetchedReqId || snap.fetchedReqId === lastFetchReqId)) { formModels = [...snap.fetchedModels]; lastFetchReqId = ""; const sr = drawerHost?.shadowRoot; if (sr) { const midEl = sr.getElementById("p-mid"); if (midEl && formModels.length && !formModels.includes(midEl.value.trim())) { const oldMid = midEl.value.trim(); midEl.value = formModels[0]; if (oldMid) notify(getLoc() === "en-US" ? ("Default " + oldMid + " unavailable; switched to " + formModels[0]) : ("原默认模型 " + oldMid + " 不在返回列表中，已自动切换为 " + formModels[0])); } syncModelPicker(sr.getElementById("p-m-pick"), formModels, midEl ? midEl.value : "", true, getLoc()); } }

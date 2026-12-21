@@ -1,0 +1,14 @@
+# DeepSeek Harness (DSH 0.2.x) Cordis patch for agy-roundtable-dock.
+# Run `node adapters/dsh/install-dsh.mjs print` to generate this block with your exact local path,
+# or `node adapters/dsh/install-dsh.mjs install --profile web` to append it into ~/.dsh/profiles/web/cordis.patch.yml.
+- insert:
+    - id: mcp-agy-council
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: agy-council
+        transport: stdio
+        command: node
+        args:
+          - '<REPO_ROOT>/adapters/dsh/dsh-mcp-entry.mjs'
+        env:
+          ROUNDTABLE_DATA_DIR: '<OPTIONAL_CUSTOM_DATA_DIR>'

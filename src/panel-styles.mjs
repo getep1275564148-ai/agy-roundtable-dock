@@ -33,8 +33,10 @@ export const PANEL_CSS = `
   .stack { display: flex; flex-direction: column; gap: 10px; }
   .card { background: var(--bg-2); border: 1px solid var(--bd-1); border-radius: var(--radius); padding: 10px 12px; }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .title-wrap { display: flex; align-items: center; gap: 8px; }
-  .title { font-size: 15px; font-weight: 600; margin: 0; }
+  .title-wrap { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+  .title { font-size: 15px; font-weight: 600; margin: 0; white-space: nowrap; }
+  #density-seg button { padding: 3px 7px; font-size: 11.5px; min-width: 36px; }
+  #lang-toggle-btn { min-width: 28px; text-align: center; }
   .badge { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: var(--bg-3); color: var(--fg-2); border: 1px solid var(--bd-1); }
   .badge.debating, .badge.pausing { color: var(--warn); border-color: var(--warn); }
   .badge.sleeping { color: var(--ok); border-color: var(--ok); }
@@ -77,6 +79,7 @@ export const PANEL_CSS = `
   .fold { display: grid; grid-template-rows: 0fr; opacity: 0; margin-top: 0; pointer-events: none; transition: grid-template-rows 210ms cubic-bezier(0.22,1,0.36,1), opacity 160ms ease, margin-top 210ms cubic-bezier(0.22,1,0.36,1); }
   .fold.open { grid-template-rows: 1fr; opacity: 1; margin-top: 8px; pointer-events: auto; }
   .fold-in { overflow: hidden; min-height: 0; }
+  .fold.open > .fold-in { overflow: visible; }
   .eff-bar { display: inline-flex; align-items: center; justify-content: flex-start; gap: 7px; padding: 5px 7px; border-radius: 8px; background: var(--bg-1); border: 1px solid var(--bd-1); max-width: 100%; transition: margin-left 160ms cubic-bezier(0.22,1,0.36,1); }
   .form { display: flex; flex-direction: column; gap: 7px; padding: 9px; border-radius: 8px; background: var(--bg-1); border: 1px solid var(--bd-1); }
   .metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
@@ -104,18 +107,19 @@ export const PANEL_CSS = `
 export const PANEL_BODY = `
 <div class="stack" id="app-root">
   <div class="card">
-    <div class="row">
+    <div class="row" style="flex-wrap:nowrap;">
       <div class="title-wrap">
         <h1 class="title" id="panel-title">圆桌顾问</h1>
         <span class="badge" id="phase-badge">待命中</span>
       </div>
-      <div class="row" style="gap:5px;">
+      <div class="row" style="gap:4px;flex-wrap:nowrap;flex-shrink:0;">
         <div class="seg" id="density-seg" role="group" aria-label="面板密度" title="面板展示复杂度">
           <button type="button" data-density="compact" aria-pressed="false">极简</button>
           <button type="button" data-density="standard" aria-pressed="false">标准</button>
           <button type="button" data-density="detailed" aria-pressed="false">完整</button>
         </div>
         <button type="button" class="btn" id="lang-toggle-btn" style="padding:3px 7px;font-size:11px;" title="切换界面语言 / Switch to English" aria-label="切换为英文界面">EN</button>
+        <button type="button" class="btn" id="prof-toggle-btn" style="padding:3px 7px;font-size:11.5px;" title="提示词与辩论策略" aria-label="提示词与辩论策略" aria-expanded="false" aria-controls="profiles-card">⚙</button>
       </div>
     </div>
     <div class="hint" id="topic-line">当前议题：尚未发起空白会诊</div>
@@ -135,7 +139,10 @@ export const PANEL_BODY = `
     </div>
 
     <div class="row" style="margin-top:10px;">
-      <span class="label" id="seats-label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
+      <span style="display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;">
+        <span class="label" id="seats-label" style="margin:0;">参会席位（点左侧开关模型 · 点右侧选强度）</span>
+        <span class="badge" id="prof-rec-badge">推荐 2–3 席</span>
+      </span>
       <button type="button" class="btn" id="toggle-provider-btn" aria-expanded="false" aria-controls="provider-fold">+ API 模型</button>
     </div>
     <div class="chips" id="seats-chips"></div>

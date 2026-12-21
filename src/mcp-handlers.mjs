@@ -153,6 +153,27 @@ export function buildToolDefinitions() {
       },
       _meta: { ui: { visibility: ["app"] } },
     },
+    {
+      name: "app_manage_profiles",
+      title: "管理提示词预设与辩论开关",
+      description: "供面板 UI 切换预设模式、自动保存 5 项辩论开关与自定义维度、手动保存自定义提示词或初始化默认设置。",
+      inputSchema: {
+        type: "object",
+        required: ["action"],
+        properties: {
+          action: {
+            type: "string",
+            enum: ["get", "select_mode", "update_switches", "update_roles", "save_prompt", "reset_current", "reset_all"],
+          },
+          modeId: { type: "string" },
+          switches: { type: "object" },
+          customRoles: { type: "array", items: { type: "string" } },
+          promptText: { type: "string" },
+          sessionId: { type: "string" },
+        },
+      },
+      _meta: { ui: { visibility: ["app"] } },
+    },
   ];
 }
 
@@ -194,6 +215,13 @@ export function summarizeSnapshotForModel(snapshot, extra = {}) {
   }
   if (extra.crossCheck) {
     lines.push(`[交叉复核] ${summarizeCrossCheckDecision(extra.crossCheck)}`);
+  }
+  if (snapshot.promptProfiles) {
+    const pp = snapshot.promptProfiles;
+    const sw = pp.switches || {};
+    lines.push(
+      `[策略模式] mode=${pp.activeMode}(base=${pp.basePresetId}, 推荐${pp.recommendedSeats}席) | 匿名=${sw.anonymousCrossExam !== false} | 互辩=${sw.debateRoundMode || "conditional"} | 分工=${sw.roleDivisionMode || "off"} | 定向补充=${Boolean(sw.allowFreeSpeech)} | 主模型参与=${Boolean(sw.coordinatorParticipates)}`
+    );
   }
   if (extra.note) lines.push(extra.note);
   return lines.join("\n");
@@ -311,7 +339,50 @@ export async function handleManageProvider(store, args) {
   return makeToolError(`未知外部模型操作: ${action}`);
 }
 
-export async function handleCallExternal(store, args) {
+export async function handleManageProfiles(profileStore, store, args) {
+  const action = String(args.action || "").trim();
+  const snapWith = (ppSnap, note = "") => {
+    const baseSnap = { ...store.getSnapshot(args.sessionId), promptProfiles: ppSnap };
+    return {
+      content: [{ type: "text", text: summarizeSnapshotForModel(baseSnap, note ? { note } : {}) }],
+      structuredContent: baseSnap,
+    };
+  };
+  if (action === "get") return snapWith(profileStore.getSnapshot());
+  if (action === "select_mode") {
+    const res = await profileStore.selectMode(String(args.modeId || "").trim());
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, `已切换提示词模式：${res.snapshot.activeMode}`);
+  }
+  if (action === "update_switches") {
+    const res = await profileStore.updateSwitches(args.switches);
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, res.autoSwitchedToCustom ? "开关偏离默认，已自动切至自定义模式" : "已自动保存辩论开关");
+  }
+  if (action === "update_roles") {
+    const res = await profileStore.updateCustomRoles(args.customRoles);
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, "已自动保存自定义角色维度");
+  }
+  if (action === "save_prompt") {
+    const res = await profileStore.savePrompt(args.promptText);
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, "已保存自定义提示词");
+  }
+  if (action === "reset_current") {
+    const res = await profileStore.resetCurrent();
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, "已恢复当前模式默认设置");
+  }
+  if (action === "reset_all") {
+    const res = await profileStore.resetAll();
+    if (!res.ok) return makeToolError(res.error);
+    return snapWith(res.snapshot, "已初始化全部提示词与开关（旧配置已备份）");
+  }
+  return makeToolError(`未知提示词管理操作: ${action}`);
+}
+
+export async function handleCallExternal(store, args, profileStore = null) {
   const snap = store.getSnapshot(args.sessionId);
   const prompt = typeof args.prompt === "string" ? args.prompt.trim() : "";
   if (!prompt) return makeToolError("call_external 需要非空 prompt");
@@ -322,14 +393,21 @@ export async function handleCallExternal(store, args) {
 
   if (targetIds.length === 0) return makeToolError("当前未勾选任何外部 API 模型席位");
 
-  const sysPrompt = typeof args.systemPrompt === "string" && args.systemPrompt.trim() ? args.systemPrompt.trim() : ADVISOR_EXTERNAL_PROMPT;
+  const explicitSys = typeof args.systemPrompt === "string" && args.systemPrompt.trim() ? args.systemPrompt.trim() : "";
+  const totalSeats = Math.max(targetIds.length, (snap.config.selectedSeats || []).length);
+  const nativeOffset = Math.max(0, totalSeats - targetIds.length);
   const sid = snap.activeSessionId;
 
   const results = await Promise.allSettled(
-    targetIds.map(async (extId) => {
+    targetIds.map(async (extId, idx) => {
       const auth = store.getExternalProviderAuth(extId);
       if (!auth) throw new Error(`未找到外部模型 ${extId}`);
       const prevMsgs = args.resetHistory ? [] : store.getExternalHistory(sid, extId);
+      const sysPrompt =
+        explicitSys ||
+        (profileStore
+          ? profileStore.composeExternalSystemPrompt({ seatCount: totalSeats, seatIndex: nativeOffset + idx })
+          : ADVISOR_EXTERNAL_PROMPT);
       const callRes = await callExternalAdvisor({
         provider: auth.provider,
         apiKey: auth.apiKey,

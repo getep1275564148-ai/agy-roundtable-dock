@@ -173,7 +173,21 @@ export const PANEL_RENDER_JS = `
       const empty = document.createElement("div"); empty.className = "hint"; empty.textContent = uiT(loc, "streamEmpty");
       list.appendChild(empty); return;
     }
+    let stageIdx = 1;
+    let seenAdvisor = false;
+    const appendStageSep = (label) => {
+      const sep = document.createElement("div");
+      sep.className = "round-sep";
+      sep.textContent = label;
+      list.appendChild(sep);
+    };
+    appendStageSep(uiT(loc, "streamRound1Blind"));
     for (const r of rounds) {
+      if (r.actor === "gemini" && seenAdvisor) {
+        stageIdx += 1;
+        appendStageSep(uiT(loc, "streamRoundCrossPrefix") + stageIdx + uiT(loc, "streamRoundCrossSuffix"));
+      }
+      if (r.actor === "claude" || r.seatKind === "external") seenAdvisor = true;
       const card = document.createElement("div");
       const cls = r.seatKind === "external" ? "external" : r.actor === "user" ? "user" : /sonnet/i.test(r.seatLabel || "") ? "sonnet" : r.actor === "claude" ? "opus" : "";
       card.className = "msg " + cls;

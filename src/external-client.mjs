@@ -1,8 +1,12 @@
 /**
  * Zero-dependency HTTP/HTTPS client for external API-key advisor models.
  * Supports OpenAI-compatible, Anthropic Messages, and Gemini generateContent APIs.
+ * Uses internal SSE stream aggregation (src/sse-aggregate.mjs) on OpenAI/Anthropic
+ * to keep connections alive during long reasoning phases and prevent 524 timeouts,
+ * while transparently supporting JSON responses and non-streaming fallbacks.
  */
 import { estimateTokens, redactSecretText } from "./council-helpers.mjs";
+import { aggregateSseStream } from "./sse-aggregate.mjs";
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 export const REASONING_MODEL_RE =
@@ -138,6 +142,7 @@ export async function callExternalAdvisor({
   systemPrompt = "",
   messages = [],
   timeoutMs = 60000,
+  stream = true,
 } = {}) {
   const check = validateBaseUrl(provider?.baseUrl);
   if (!check.ok) throw new Error(check.error);
@@ -160,6 +165,7 @@ export async function callExternalAdvisor({
   let url = "";
   const headers = { "Content-Type": "application/json" };
   let payload = {};
+  const canStream = stream !== false && (protocol === "openai" || protocol === "anthropic");
 
   if (protocol === "anthropic") {
     url = buildAnthropicUrl(check.normalized);
@@ -171,6 +177,7 @@ export async function callExternalAdvisor({
       messages: normMsgs,
     };
     if (systemPrompt) payload.system = systemPrompt;
+    if (canStream) payload.stream = true;
   } else if (protocol === "gemini") {
     url = buildGeminiUrl(check.normalized, modelId);
     if (apiKey) headers["x-goog-api-key"] = apiKey;
@@ -201,36 +208,57 @@ export async function callExternalAdvisor({
     if (effort === "low" || effort === "medium" || effort === "high") {
       payload.reasoning_effort = effort;
     }
+    if (canStream) payload.stream = true;
   }
 
   const startedAt = Date.now();
-  const postJson = async (bodyObj) => {
+  const postRequest = async (bodyObj) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const reqHeaders = bodyObj.stream ? { ...headers, Accept: "text/event-stream, application/json" } : headers;
     const r = await fetch(url, {
       method: "POST",
-      headers,
+      headers: reqHeaders,
       body: JSON.stringify(bodyObj),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     });
+    const contentType = String(r.headers?.get?.("content-type") || "").toLowerCase();
+    if (r.ok && contentType.includes("text/event-stream") && r.body) {
+      let sseUsage = null;
+      const agg = await aggregateSseStream(r.body, {
+        signal,
+        onChunk: (_delta, evt) => {
+          if (evt?.usage) sseUsage = evt.usage;
+          else if (evt?.message?.usage) sseUsage = evt.message.usage;
+        },
+      });
+      return { resp: r, rawText: "", data: sseUsage ? { usage: sseUsage } : null, sse: agg };
+    }
     const txt = await readResponseTextLimited(r);
     let parsed = null;
     try { parsed = JSON.parse(txt); } catch { parsed = null; }
-    return { resp: r, rawText: txt, data: parsed };
+    return { resp: r, rawText: txt, data: parsed, sse: null };
   };
 
   let activePayload = payload;
-  let { resp, rawText, data } = await postJson(activePayload);
-  // Targeted HTTP 400 fallbacks (max 2 retries): strip reasoning_effort or temperature only when explicitly rejected.
-  for (let retry = 0; retry < 2 && !resp.ok && resp.status === 400; retry += 1) {
+  let { resp, rawText, data, sse } = await postRequest(activePayload);
+  // Targeted HTTP 400 fallbacks (max 3 retries): strip reasoning_effort, temperature, or stream only when rejected.
+  for (let retry = 0; retry < 3 && !resp.ok && resp.status === 400; retry += 1) {
     if (activePayload.reasoning_effort !== undefined && /reasoning_effort/i.test(rawText)) {
       activePayload = { ...activePayload };
       delete activePayload.reasoning_effort;
-      ({ resp, rawText, data } = await postJson(activePayload));
+      ({ resp, rawText, data, sse } = await postRequest(activePayload));
       continue;
     }
     if (activePayload.temperature !== undefined && /temperature/i.test(rawText)) {
       activePayload = { ...activePayload };
       delete activePayload.temperature;
-      ({ resp, rawText, data } = await postJson(activePayload));
+      ({ resp, rawText, data, sse } = await postRequest(activePayload));
+      continue;
+    }
+    if (activePayload.stream && /stream/i.test(rawText)) {
+      activePayload = { ...activePayload };
+      delete activePayload.stream;
+      ({ resp, rawText, data, sse } = await postRequest(activePayload));
       continue;
     }
     break;
@@ -246,16 +274,21 @@ export async function callExternalAdvisor({
     throw new Error(`${provider?.label || modelId} 调用失败 (HTTP ${resp.status}): ${errMsg}`);
   }
 
-  const text =
-    protocol === "anthropic"
+  const text = sse
+    ? String(sse.content || "").trim()
+    : protocol === "anthropic"
       ? extractAnthropicText(data)
       : protocol === "gemini"
-      ? extractGeminiText(data)
-      : extractOpenAiText(data);
+        ? extractGeminiText(data)
+        : extractOpenAiText(data);
 
   if (!text) {
     const finishReason = data?.choices?.[0]?.finish_reason || data?.candidates?.[0]?.finishReason || "";
-    const hasReasoning = Boolean(data?.choices?.[0]?.message?.reasoning_content || data?.choices?.[0]?.message?.reasoning);
+    const hasReasoning = Boolean(
+      (sse && sse.reasoning) ||
+      data?.choices?.[0]?.message?.reasoning_content ||
+      data?.choices?.[0]?.message?.reasoning,
+    );
     const hint = hasReasoning ? "（思考内容未落入正文，可能 max_tokens 不足）" : finishReason ? `（finish_reason=${finishReason}）` : "";
     throw new Error(`${provider?.label || modelId} 返回空内容${hint}`);
   }
